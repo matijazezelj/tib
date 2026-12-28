@@ -4,8 +4,11 @@
 
 ### Added
 - `BIND_ADDR` setting controlling which interface the published ports bind to
+- Dependabot version updates for GitHub Actions, Python packages, the collector base image and the Compose images: weekly, with a 7-day cooldown
 
 ### Changed
+- `GRAFANA_TAG` and `VICTORIAMETRICS_TAG` are replaced by `GRAFANA_IMAGE` and `VICTORIAMETRICS_IMAGE`, which take a full image reference. The old
+  names are now ignored: remove them from an existing `.env`. Dependabot cannot update an image whose tag alone is a variable.
 - EPSS now loads from the published bulk CSV snapshot instead of the per-CVE
   first.org API — one request for the full corpus, and no longer dependent on
   VIB being configured or reachable
