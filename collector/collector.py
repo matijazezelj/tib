@@ -35,8 +35,14 @@ SYNC_INTERVAL_HOURS = float(os.environ.get("SYNC_INTERVAL_HOURS", "6"))
 SYNC_ON_STARTUP = os.environ.get("SYNC_ON_STARTUP", "true").lower() == "true"
 DB_PATH = Path(os.environ.get("DB_PATH", "/data/tib.db"))
 
-CISA_KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
-EPSS_FEED_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
+CISA_KEV_URL = (
+    os.environ.get("KEV_FEED_URL")
+    or "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+)
+EPSS_FEED_URL = (
+    os.environ.get("EPSS_FEED_URL")
+    or "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
+)
 
 SESSION = requests.Session()
 SESSION.headers["User-Agent"] = "TIB/0.1 (Threat Intelligence in a Box)"

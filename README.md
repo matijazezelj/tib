@@ -58,6 +58,7 @@ Open **http://localhost:3002** — login `admin` / your `GRAFANA_ADMIN_PASSWORD`
 | `VICTORIAMETRICS_PORT` | `8430` | Host port for VictoriaMetrics |
 | `SYNC_INTERVAL_HOURS` | `6` | Feed sync frequency |
 | `SYNC_ON_STARTUP` | `true` | Sync feeds immediately on start |
+| `KEV_FEED_URL`, `EPSS_FEED_URL` | the public feeds | Fetch the feeds from an internal mirror instead |
 | `VIB_VICTORIAMETRICS_URL` | — | VIB's VictoriaMetrics URL for CVE correlation |
 | `GRAFANA_IMAGE` | pinned in `docker-compose.yml` | Full Grafana image reference (`grafana/grafana:<tag>`) |
 | `VICTORIAMETRICS_IMAGE` | pinned in `docker-compose.yml` | Full VictoriaMetrics image reference (`victoriametrics/victoria-metrics:<tag>`) |
@@ -104,6 +105,8 @@ make logs        # follow all container logs
 make sync-now    # trigger an immediate sync
 make build       # rebuild collector image
 make clean       # stop and delete all volumes
+make test        # unit tests
+make smoke       # end-to-end test in a throwaway stack (stop TIB first)
 ```
 
 ---

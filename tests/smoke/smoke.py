@@ -1,0 +1,204 @@
+"""End-to-end check of TIB with real containers, made-up feeds and a pretend VIB.
+
+Uses its own Compose project, volumes and ports, and removes them afterwards. The container and
+network names are fixed, so it refuses to run next to a live TIB stack. Needs only the standard
+library and Docker.
+"""
+
+import base64
+import gzip
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+FIXTURES = HERE / "fixtures"
+VM = "http://127.0.0.1:18430"
+GRAFANA = "http://127.0.0.1:13002"
+PASSWORD = "smoke-test"
+# TIB's own VictoriaMetrics doubles as VIB's: the metric names do not overlap.
+VIB_URL = "http://tib-victoriametrics:8428"
+
+
+class Failed(Exception):
+    pass
+
+
+def http(url, data=None, headers=None):
+    request = urllib.request.Request(url, data=data, headers=headers or {})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return response.read()
+
+
+def eventually(what, check, seconds=60):
+    """Run check() until it returns without raising; its last error is the failure message."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return check()
+        except (Failed, OSError, ValueError) as e:
+            if time.monotonic() >= deadline:
+                raise Failed(f"{what}: {e}") from e
+            time.sleep(1)
+
+
+def query(expr, base=VM, headers=None):
+    params = urllib.parse.urlencode({"query": expr, "nocache": 1})
+    body = json.loads(http(f"{base}/api/v1/query?{params}", headers=headers))
+    return body["data"]["result"]
+
+
+class Stack:
+    def __init__(self, feeds: Path):
+        self.feeds = feeds
+        self.env = os.environ | {
+            "COMPOSE_PROJECT_NAME": "tib-smoke",
+            "SMOKE_FEEDS_DIR": str(feeds),
+            "GRAFANA_ADMIN_PASSWORD": PASSWORD,
+            "BIND_ADDR": "127.0.0.1",
+            "VICTORIAMETRICS_PORT": "18430",
+            "GRAFANA_PORT": "13002",
+            "VICTORIAMETRICS_URL": VIB_URL,
+            "VIB_VICTORIAMETRICS_URL": "",
+            "SYNC_ON_STARTUP": "false",
+            "KEV_FEED_URL": "http://tib-smoke-feeds:8000/kev.json",
+            "EPSS_FEED_URL": "http://tib-smoke-feeds:8000/epss.csv.gz",
+        }
+
+    def compose(self, *args, **kwargs):
+        # --env-file: ignore any local .env, so a run does not depend on the user's own setup.
+        command = ["docker", "compose", "--project-directory", str(ROOT), "--env-file", os.devnull,
+                   "-f", str(ROOT / "docker-compose.yml"), "-f", str(HERE / "docker-compose.yml"), *args]
+        return subprocess.run(command, env=self.env, check=kwargs.pop("check", True), **kwargs)
+
+    def sync(self, vib_url=VIB_URL):
+        """One full sync in a throwaway collector that shares the stack's data volume."""
+        self.compose("run", "--rm", "--no-deps", "-T", "-e", f"VIB_VICTORIAMETRICS_URL={vib_url}",
+                     "tib-collector", "python", "collector.py", "--once")
+
+    def publish(self, name, content: bytes):
+        """Replace a feed file in one step, so the server never serves half of it."""
+        tmp = self.feeds / f".{name}.tmp"
+        tmp.write_bytes(content)
+        tmp.chmod(0o644)
+        tmp.replace(self.feeds / name)
+
+
+def refuse_live_stack():
+    names = subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}"],
+                           check=True, capture_output=True, text=True).stdout.split()
+    live = sorted({"tib-collector", "tib-victoriametrics", "tib-grafana"} & set(names))
+    if live:
+        sys.exit(f"TIB containers already exist, run 'make down' first: {', '.join(live)}")
+
+
+def vib_scan(findings, age=60):
+    """Write what VIB pushes after a completed scan. findings: (cve, image, severity)."""
+    ts = time.time() - age
+    lines = [f'vib_cve_info{{image="{image}",cve_id="{cve}",package="p",severity="{severity}",'
+             f'has_fix="true",host="local"}} 7.5 {int(ts * 1000)}' for cve, image, severity in findings]
+    images = {image for _, image, _ in findings}
+    lines += [f'vib_scan_timestamp{{image="{image}",host="local"}} {ts} {int(ts * 1000)}' for image in images]
+    lines.append(f"vib_images_scanned_total {len(images)} {int(ts * 1000)}")
+    lines.append(f"vib_last_scan_timestamp {ts} {int(ts * 1000)}")
+    http(f"{VM}/api/v1/import/prometheus", "\n".join(lines).encode())
+
+    def visible():
+        rows = query("last_over_time(vib_last_scan_timestamp[8h])")
+        if not rows or abs(float(rows[0]["value"][1]) - ts) > 1:
+            raise Failed("the scan is not queryable yet")
+    eventually("pretend VIB scan", visible)
+
+
+def panels():
+    """Panel title -> its queries, from the dashboard that ships."""
+    dashboard = json.loads((ROOT / "grafana/dashboards/tib-overview.json").read_text())
+    return {p["title"]: [t["expr"] for t in p["targets"]] for p in dashboard["panels"]}
+
+
+def panel(title, index=0):
+    """Ask Grafana, through the provisioned datasource, what a panel shows."""
+    auth = base64.b64encode(f"admin:{PASSWORD}".encode()).decode()
+    return query(panels()[title][index], f"{GRAFANA}/api/datasources/proxy/uid/tib-vm",
+                 {"Authorization": f"Basic {auth}"})
+
+
+def expect_value(title, expected, index=0):
+    def check():
+        rows = panel(title, index)
+        got = [float(r["value"][1]) for r in rows]
+        if len(got) != 1 or abs(got[0] - expected) > 1e-6:
+            raise Failed(f"expected {expected}, got {got or 'no data'}")
+    eventually(f"panel {title!r}", check)
+
+
+def expect_cves(title, expected):
+    def check():
+        got = sorted((r["metric"]["cve_id"], r["metric"]["image"]) for r in panel(title))
+        if got != sorted(expected):
+            raise Failed(f"expected {sorted(expected)}, got {got}")
+    eventually(f"panel {title!r}", check)
+
+
+HEADLINE = "Known-exploited CVEs in Your Environment"
+HIGH_EPSS = "High EPSS CVEs (>50%)"
+KEV_TABLE = "KEV Matches — Active Exploitation in Your Environment"
+EPSS_TABLE = "Top CVEs by EPSS Score"
+
+
+def check_matches(stack):
+    print("== VIB reports exploited CVEs", flush=True)
+    vib_scan([("CVE-2099-0001", "app:1", "HIGH"), ("CVE-2099-0001", "app:2", "HIGH"),
+              ("CVE-2099-0002", "app:1", "LOW"), ("CVE-2099-0004", "app:1", "CRITICAL")])
+    stack.sync()
+    expect_value(HEADLINE, 2)
+    expect_value("Known-exploited CVEs Over Time", 2)
+    expect_value("Total KEV Catalog", 3)
+    expect_value(HIGH_EPSS, 3)
+    expect_value("EPSS Score Distribution Over Time", 0.91)
+    exploited = [("CVE-2099-0001", "app:1"), ("CVE-2099-0001", "app:2"), ("CVE-2099-0002", "app:1")]
+    expect_cves(KEV_TABLE, exploited)
+    expect_cves(EPSS_TABLE, exploited + [("CVE-2099-0004", "app:1")])
+
+
+def check_service(stack):
+    print("== The long-running collector stays up", flush=True)
+    state = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}} {{.RestartCount}}", "tib-collector"],
+                           check=True, capture_output=True, text=True).stdout.strip()
+    if state != "true 0":
+        raise Failed(f"tib-collector is not staying up: running, restarts = {state}")
+
+
+def main():
+    refuse_live_stack()
+    # Inside the repo: Docker may not share the system temp directory.
+    feeds = Path(tempfile.mkdtemp(prefix=".smoke-feeds-", dir=ROOT))
+    feeds.chmod(0o755)
+    stack = Stack(feeds)
+    try:
+        stack.publish("kev.json", (FIXTURES / "kev.json").read_bytes())
+        stack.publish("epss.csv.gz", gzip.compress((FIXTURES / "epss.csv").read_bytes()))
+        stack.compose("up", "-d", "--build")
+        eventually("VictoriaMetrics", lambda: http(f"{VM}/health"))
+        eventually("Grafana", lambda: http(f"{GRAFANA}/api/health"), 120)
+        check_matches(stack)
+        check_service(stack)
+    except (Failed, subprocess.CalledProcessError) as e:
+        stack.compose("logs", "--tail", "60", check=False)
+        sys.exit(f"Smoke test FAILED: {e}")
+    finally:
+        stack.compose("down", "-v", "--remove-orphans", "--rmi", "local", check=False, capture_output=True)
+        shutil.rmtree(feeds, ignore_errors=True)
+    print("Smoke test passed")
+
+
+if __name__ == "__main__":
+    main()

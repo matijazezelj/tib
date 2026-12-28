@@ -4,7 +4,9 @@ on:
   push:
     branches: [master]
   pull_request:
-    branches: [master]
+
+permissions:
+  contents: read
 
 jobs:
   validate:
@@ -27,3 +29,11 @@ jobs:
         run: |
           pip install -q -r collector/requirements.txt
           python -m unittest discover -s collector/tests -v
+
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run the stack against made-up feeds and check every dashboard panel
+        run: python3 tests/smoke/smoke.py
