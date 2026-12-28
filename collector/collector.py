@@ -5,14 +5,14 @@ Syncs CISA KEV + EPSS threat feeds, cross-references against VIB CVE metrics,
 and pushes correlation results to VictoriaMetrics.
 """
 
-import csv
-import gzip
 import logging
 import os
+import signal
 import sqlite3
 import sys
+import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NamedTuple, Optional
 
@@ -21,6 +21,9 @@ import schedule
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+import feeds
+import storage
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(message)s",
@@ -28,13 +31,32 @@ logging.basicConfig(
 )
 logger = logging.getLogger("tib")
 
+_shutdown = threading.Event()
+
 # ── Config ────────────────────────────────────────────────────────────────────
 
 VICTORIAMETRICS_URL = os.environ.get("VICTORIAMETRICS_URL", "http://tib-victoriametrics:8428")
 VIB_VICTORIAMETRICS_URL = os.environ.get("VIB_VICTORIAMETRICS_URL", "")
-SYNC_INTERVAL_HOURS = float(os.environ.get("SYNC_INTERVAL_HOURS", "6"))
 SYNC_ON_STARTUP = os.environ.get("SYNC_ON_STARTUP", "true").lower() == "true"
 DB_PATH = Path(os.environ.get("DB_PATH", "/data/tib.db"))
+
+
+def _number(name: str, default: float) -> float:
+    """A number above zero from the environment; unset and empty mean the default."""
+    value = os.environ.get(name, "").strip()
+    try:
+        number = float(value) if value else default
+    except ValueError:
+        number = 0
+    if not 0 < number < float("inf"):
+        logger.error("FATAL: %s must be a number above 0, got %r", name, value)
+        sys.exit(1)
+    return number
+
+
+SYNC_INTERVAL_HOURS = _number("SYNC_INTERVAL_HOURS", 6)
+FEED_MAX_AGE = timedelta(hours=_number("FEED_MAX_AGE_HOURS", 48))
+FEED_MAX_SHRINK = _number("FEED_MAX_SHRINK_PERCENT", 10) / 100
 
 CISA_KEV_URL = (
     os.environ.get("KEV_FEED_URL")
@@ -45,8 +67,17 @@ EPSS_FEED_URL = (
     or "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 )
 
+# Feed -> (URL, hours between refreshes)
+FEEDS = {
+    feeds.KEV: (CISA_KEV_URL, _number("KEV_INTERVAL_HOURS", SYNC_INTERVAL_HOURS)),
+    feeds.EPSS: (EPSS_FEED_URL, _number("EPSS_INTERVAL_HOURS", SYNC_INTERVAL_HOURS)),
+}
+
+# The feeds have their own retries, which also stop at shutdown.
+FEED_SESSION = requests.Session()
 SESSION = requests.Session()
-SESSION.headers["User-Agent"] = "TIB/0.1 (Threat Intelligence in a Box)"
+for _session in (SESSION, FEED_SESSION):
+    _session.headers["User-Agent"] = "TIB/0.2 (Threat Intelligence in a Box)"
 SESSION.mount(
     "http://",
     HTTPAdapter(max_retries=Retry(total=3, backoff_factor=2, status_forcelist=(429, 500, 502, 503, 504))),
@@ -55,129 +86,6 @@ SESSION.mount(
     "https://",
     HTTPAdapter(max_retries=Retry(total=3, backoff_factor=2, status_forcelist=(429, 500, 502, 503, 504))),
 )
-
-
-# ── Database ──────────────────────────────────────────────────────────────────
-
-def init_db() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.executescript("""
-        CREATE TABLE IF NOT EXISTS kev (
-            cve_id TEXT PRIMARY KEY,
-            vendor_project TEXT,
-            product TEXT,
-            vulnerability_name TEXT,
-            date_added TEXT,
-            short_description TEXT,
-            required_action TEXT,
-            due_date TEXT,
-            known_ransomware TEXT,
-            synced_at TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS epss (
-            cve_id TEXT PRIMARY KEY,
-            score REAL,
-            percentile REAL,
-            synced_at TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS feed_meta (
-            feed TEXT PRIMARY KEY,
-            last_synced TEXT,
-            entry_count INTEGER
-        );
-    """)
-    conn.commit()
-    return conn
-
-
-# ── CISA KEV sync ─────────────────────────────────────────────────────────────
-
-def sync_kev(conn: sqlite3.Connection) -> int:
-    logger.info("Syncing CISA KEV catalog...")
-    try:
-        r = SESSION.get(CISA_KEV_URL, timeout=30)
-        r.raise_for_status()
-        data = r.json()
-    except Exception as e:
-        logger.error("KEV fetch failed: %s", e)
-        return 0
-
-    vulns = data.get("vulnerabilities", [])
-    now = datetime.now(timezone.utc).isoformat()
-
-    conn.executemany(
-        """INSERT OR REPLACE INTO kev
-           (cve_id, vendor_project, product, vulnerability_name, date_added,
-            short_description, required_action, due_date, known_ransomware, synced_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?)""",
-        [
-            (
-                v.get("cveID"),
-                v.get("vendorProject"),
-                v.get("product"),
-                v.get("vulnerabilityName"),
-                v.get("dateAdded"),
-                v.get("shortDescription"),
-                v.get("requiredAction"),
-                v.get("dueDate"),
-                v.get("knownRansomwareCampaignUse", "Unknown"),
-                now,
-            )
-            for v in vulns
-        ],
-    )
-    conn.execute(
-        "INSERT OR REPLACE INTO feed_meta (feed, last_synced, entry_count) VALUES (?,?,?)",
-        ("cisa-kev", now, len(vulns)),
-    )
-    conn.commit()
-    logger.info("KEV synced: %d entries", len(vulns))
-    return len(vulns)
-
-
-# ── EPSS sync ─────────────────────────────────────────────────────────────────
-
-def sync_epss(conn: sqlite3.Connection) -> int:
-    """Load the full daily EPSS score set from the published CSV snapshot."""
-    logger.info("Syncing EPSS scores...")
-    try:
-        r = SESSION.get(EPSS_FEED_URL, timeout=120)
-        r.raise_for_status()
-        text = gzip.decompress(r.content).decode("utf-8")
-    except Exception as e:
-        logger.error("EPSS fetch failed: %s", e)
-        return 0
-
-    now = datetime.now(timezone.utc).isoformat()
-    # The snapshot opens with a "#model_version:...,score_date:..." comment line.
-    reader = csv.DictReader(line for line in text.splitlines() if not line.startswith("#"))
-
-    rows = []
-    for row in reader:
-        try:
-            rows.append((row["cve"], float(row["epss"]), float(row["percentile"]), now))
-        except (KeyError, TypeError, ValueError):
-            continue
-
-    if not rows:
-        logger.error("EPSS feed contained no usable rows — keeping previous scores")
-        return 0
-
-    conn.executemany(
-        "INSERT OR REPLACE INTO epss (cve_id, score, percentile, synced_at) VALUES (?,?,?,?)",
-        rows,
-    )
-    conn.execute(
-        "INSERT OR REPLACE INTO feed_meta (feed, last_synced, entry_count) VALUES (?,?,?)",
-        ("epss", now, len(rows)),
-    )
-    conn.commit()
-    logger.info("EPSS synced: %d entries", len(rows))
-    return len(rows)
 
 
 # ── VIB integration ───────────────────────────────────────────────────────────
@@ -258,19 +166,40 @@ def _ts_ms() -> int:
     return int(datetime.now(timezone.utc).timestamp() * 1000)
 
 
+def _feed_lines(conn: sqlite3.Connection, ts: int) -> list[str]:
+    lines = []
+    now = datetime.now(timezone.utc)
+    for feed in FEEDS:
+        state = conn.execute("SELECT * FROM feed_meta WHERE feed = ?", (feed.name,)).fetchone()
+        if not state:
+            continue
+        label = f'feed="{_safe_label(feed.name)}"'
+
+        def add(name, value, extra=""):
+            lines.append(f"{name}{{{label}{extra}}} {value} {ts}")
+
+        if state["last_synced"]:
+            add("tib_feed_entries_total", state["entry_count"] or 0)
+            # Milliseconds, unlike the newer timestamps: existing dashboards depend on it.
+            add("tib_last_sync_timestamp", int(datetime.fromisoformat(state["last_synced"]).timestamp() * 1000))
+        add("tib_feed_fresh", int(feeds.is_fresh(feed, state, FEED_MAX_AGE, now)))
+        if state["last_attempt"]:
+            add("tib_feed_up", int(state["last_error"] is None))
+            add("tib_feed_refresh_duration_seconds", f'{state["duration"]:.3f}')
+        if state["source_published"]:
+            add("tib_feed_source_timestamp_seconds", datetime.fromisoformat(state["source_published"]).timestamp())
+        add("tib_feed_rejected_records", state["rejected"])
+        add("tib_feed_duplicate_records", state["duplicates"])
+        add("tib_feed_refreshes_total", state["successes"], ',result="success"')
+        add("tib_feed_refreshes_total", state["failures"], ',result="failure"')
+    return lines
+
+
 def push_metrics(conn: sqlite3.Connection, vib: VibData) -> None:
     lines = []
     ts = _ts_ms()
 
-    # Feed sizes
-    for row in conn.execute("SELECT feed, entry_count, last_synced FROM feed_meta"):
-        feed, count, last_synced = row
-        lines.append(f'tib_feed_entries_total{{feed="{_safe_label(feed)}"}} {count} {ts}')
-        try:
-            last_ts = int(datetime.fromisoformat(last_synced).timestamp() * 1000)
-            lines.append(f'tib_last_sync_timestamp{{feed="{_safe_label(feed)}"}} {last_ts} {ts}')
-        except Exception:
-            pass
+    lines += _feed_lines(conn, ts)
 
     kev_total = conn.execute("SELECT COUNT(*) FROM kev").fetchone()[0]
     lines.append(f"tib_kev_total {kev_total} {ts}")
@@ -312,10 +241,11 @@ def push_metrics(conn: sqlite3.Connection, vib: VibData) -> None:
                 f'image="{_safe_label(image)}",'
                 f'severity="{_safe_label(severity)}"}} {score:.6f} {ts}'
             )
-            lines.append(
-                f'tib_cve_epss_percentile{{cve_id="{_safe_label(cve_id)}",'
-                f'image="{_safe_label(image)}"}} {percentile:.6f} {ts}'
-            )
+            if percentile is not None:
+                lines.append(
+                    f'tib_cve_epss_percentile{{cve_id="{_safe_label(cve_id)}",'
+                    f'image="{_safe_label(image)}"}} {percentile:.6f} {ts}'
+                )
 
         if kev_row:
             vendor, product, due_date, ransomware = kev_row
@@ -366,10 +296,12 @@ def _push_lines(lines: list[str]) -> None:
 
 # ── Main sync cycle ───────────────────────────────────────────────────────────
 
-def run_sync(conn: sqlite3.Connection) -> None:
+def run_sync(conn: sqlite3.Connection, due: list[feeds.Feed]) -> None:
     logger.info("─── TIB sync starting ───")
-    sync_kev(conn)
-    sync_epss(conn)
+    for feed in due:
+        feeds.refresh(conn, FEED_SESSION, feed, FEEDS[feed][0], _shutdown, FEED_MAX_SHRINK)
+        if _shutdown.is_set():
+            return
 
     vib = fetch_vib_cves()
     if vib.cves is not None:
@@ -387,7 +319,7 @@ def wait_for_victoriametrics(timeout: float = 120.0) -> bool:
     """Block until the local VictoriaMetrics accepts traffic, so a startup sync
     doesn't silently discard its metrics while the container is still booting."""
     deadline = time.monotonic() + timeout
-    while True:
+    while not _shutdown.is_set():
         try:
             SESSION.get(f"{VICTORIAMETRICS_URL}/health", timeout=5).raise_for_status()
             return True
@@ -395,27 +327,47 @@ def wait_for_victoriametrics(timeout: float = 120.0) -> bool:
             if time.monotonic() >= deadline:
                 logger.warning("VictoriaMetrics not ready after %.0fs: %s", timeout, e)
                 return False
-            time.sleep(3)
+            _shutdown.wait(3)
+    return False
+
+
+def _guarded_sync(conn: sqlite3.Connection, due: list[feeds.Feed]) -> None:
+    """A sync that fails in an unforeseen way (a full disk, say) must not end the service."""
+    try:
+        run_sync(conn, due)
+    except Exception:
+        logger.exception("Sync failed")
+
+
+def sync_plan() -> dict[float, list[feeds.Feed]]:
+    """Interval in hours -> the feeds due then. VIB is correlated at SYNC_INTERVAL_HOURS even if no feed is."""
+    plan: dict[float, list[feeds.Feed]] = {SYNC_INTERVAL_HOURS: []}
+    for feed, (_, hours) in FEEDS.items():
+        plan.setdefault(hours, []).append(feed)
+    return plan
 
 
 def main() -> None:
-    conn = init_db()
+    signal.signal(signal.SIGTERM, lambda *_: _shutdown.set())
+    signal.signal(signal.SIGINT, lambda *_: _shutdown.set())
+    conn = storage.open_db(DB_PATH)
     wait_for_victoriametrics()
 
     if "--once" in sys.argv:
-        run_sync(conn)
+        run_sync(conn, list(FEEDS))
         return
 
-    logger.info("TIB collector starting (interval=%.1fh)", SYNC_INTERVAL_HOURS)
+    plan = sync_plan()
+    for hours, due in plan.items():
+        logger.info("Every %gh: %s", hours, ", ".join([f.name for f in due] + ["exposure"]))
+        schedule.every(hours).hours.do(_guarded_sync, conn, due)
 
-    if SYNC_ON_STARTUP:
-        run_sync(conn)
+    if SYNC_ON_STARTUP and not _shutdown.is_set():
+        _guarded_sync(conn, list(FEEDS))
 
-    schedule.every(SYNC_INTERVAL_HOURS).hours.do(run_sync, conn)
-
-    while True:
+    while not _shutdown.wait(30):
         schedule.run_pending()
-        time.sleep(60)
+    logger.info("Shutdown signal received, exiting.")
 
 
 if __name__ == "__main__":

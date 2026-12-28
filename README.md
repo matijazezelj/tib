@@ -57,6 +57,9 @@ Open **http://localhost:3002** — login `admin` / your `GRAFANA_ADMIN_PASSWORD`
 | `GRAFANA_PORT` | `3002` | Host port for Grafana |
 | `VICTORIAMETRICS_PORT` | `8430` | Host port for VictoriaMetrics |
 | `SYNC_INTERVAL_HOURS` | `6` | Feed sync frequency |
+| `KEV_INTERVAL_HOURS`, `EPSS_INTERVAL_HOURS` | `SYNC_INTERVAL_HOURS` | Refresh one feed on its own schedule |
+| `FEED_MAX_AGE_HOURS` | `48` | Call a feed stale when it has not been confirmed for this long |
+| `FEED_MAX_SHRINK_PERCENT` | `10` | Refuse a feed that suddenly lost more than this share of its entries |
 | `SYNC_ON_STARTUP` | `true` | Sync feeds immediately on start |
 | `KEV_FEED_URL`, `EPSS_FEED_URL` | the public feeds | Fetch the feeds from an internal mirror instead |
 | `VIB_VICTORIAMETRICS_URL` | — | VIB's VictoriaMetrics URL for CVE correlation |
@@ -78,6 +81,18 @@ VIB_VICTORIAMETRICS_URL=http://vib-victoriametrics:8428
 ```
 
 ---
+
+### How feeds are kept safe
+
+A new download replaces the current data only if all of it passes these checks:
+
+- complete: the gzip file is intact, and KEV has as many entries as it says
+- at most 1% of the records are invalid, and the file is not older than the current one
+- it has not shrunk by more than `FEED_MAX_SHRINK_PERCENT`
+
+Otherwise TIB keeps the last good data, sets `tib_feed_up` to 0 and tries again at the next sync. One broken feed does not hold back the other. A feed that has not changed is not downloaded again.
+
+A feed is **stale** (`tib_feed_fresh` is 0) when it has not been confirmed for `FEED_MAX_AGE_HOURS`, or when the EPSS scores themselves are more than 72 hours old.
 
 ### When TIB cannot tell
 
@@ -106,7 +121,13 @@ An image that VIB failed to scan, or on a host that was offline, keeps the findi
 | `tib_cve_epss_percentile` | `cve_id`, `image` | EPSS percentile rank |
 | `tib_kev_total` | — | Total CVEs in CISA KEV catalog |
 | `tib_feed_entries_total` | `feed` | Entries per feed |
-| `tib_last_sync_timestamp` | `feed` | Last successful sync timestamp |
+| `tib_last_sync_timestamp` | `feed` | Last successful sync, in Unix **milliseconds** |
+| `tib_feed_fresh` | `feed` | 1 while the feed's data is recent enough to rely on |
+| `tib_feed_up` | `feed` | 1 if the last refresh worked, 0 if TIB is on the last good data |
+| `tib_feed_source_timestamp_seconds` | `feed` | When the source published the current data |
+| `tib_feed_refreshes_total` | `feed`, `result` | Refreshes so far, by `success` and `failure` |
+| `tib_feed_refresh_duration_seconds` | `feed` | How long the last refresh took |
+| `tib_feed_rejected_records`, `tib_feed_duplicate_records` | `feed` | Records left out of the current data |
 
 ---
 

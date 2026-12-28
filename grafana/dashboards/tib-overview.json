@@ -156,6 +156,43 @@
       ]
     },
     {
+      "id": 9,
+      "type": "stat",
+      "title": "Feed Status",
+      "description": "Stale means the feed could not be confirmed recently, or the source stopped publishing. The numbers here are then based on old data.",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value_and_name",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 1 }
+            ]
+          },
+          "mappings": [{ "type": "value", "options": { "0": { "text": "Stale", "color": "red", "index": 0 }, "1": { "text": "Fresh", "color": "green", "index": 1 } } }]
+        }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "tib-vm" },
+          "expr": "last_over_time(tib_feed_fresh[8h])",
+          "instant": true,
+          "legendFormat": "{{feed}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
       "id": 5,
       "type": "timeseries",
       "title": "Known-exploited CVEs Over Time",
