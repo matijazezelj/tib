@@ -5,6 +5,8 @@
 ### Added
 - `BIND_ADDR` setting controlling which interface the published ports bind to
 - Dependabot version updates for GitHub Actions, Python packages, the collector base image and the Compose images: weekly, with a 7-day cooldown
+- `KEV_FEED_URL` and `EPSS_FEED_URL`, to fetch the feeds from an internal mirror
+- `make smoke`: an end-to-end test with real containers and made-up feeds, which also runs in CI
 
 ### Changed
 - `GRAFANA_TAG` and `VICTORIAMETRICS_TAG` are replaced by `GRAFANA_IMAGE` and `VICTORIAMETRICS_IMAGE`, which take a full image reference. The old

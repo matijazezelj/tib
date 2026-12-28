@@ -1,0 +1,16 @@
+# Overlay for smoke.py: serves the made-up feeds, and makes new samples queryable at once.
+services:
+  tib-smoke-feeds:
+    build: ./collector
+    command: python -m http.server 8000 --directory /feeds
+    volumes:
+      - ${SMOKE_FEEDS_DIR:?run tests/smoke/smoke.py}:/feeds:ro
+    networks:
+      - tib
+
+  tib-victoriametrics:
+    command:
+      - --storageDataPath=/storage
+      - --retentionPeriod=90d
+      - --httpListenAddr=:8428
+      - --search.latencyOffset=0s
