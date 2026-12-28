@@ -80,8 +80,8 @@ class Stack:
         return subprocess.run(command, env=self.env, check=kwargs.pop("check", True), **kwargs)
 
     def sync(self, vib_url=VIB_URL):
-        """One full sync in a throwaway collector that shares the stack's data volume."""
-        self.compose("run", "--rm", "--no-deps", "-T", "-e", f"VIB_VICTORIAMETRICS_URL={vib_url}",
+        """One full sync, the way `make sync-now` does it."""
+        self.compose("exec", "-T", "-e", f"VIB_VICTORIAMETRICS_URL={vib_url}",
                      "tib-collector", "python", "collector.py", "--once")
 
     def publish(self, name, content: bytes):
@@ -100,15 +100,21 @@ def refuse_live_stack():
         sys.exit(f"TIB containers already exist, run 'make down' first: {', '.join(live)}")
 
 
-def vib_scan(findings, age=60):
-    """Write what VIB pushes after a completed scan. findings: (cve, image, severity)."""
+def vib_scan(findings, clean=(), gone=(), images=None, age=60):
+    """Write what VIB pushes for a completed scan.
+
+    findings: (cve, image, severity). clean: images scanned without findings. gone: findings of
+    images that no longer exist, which VIB sets to 0. images: overrides the scanned image count.
+    """
     ts = time.time() - age
+    ms = int(ts * 1000)
     lines = [f'vib_cve_info{{image="{image}",cve_id="{cve}",package="p",severity="{severity}",'
-             f'has_fix="true",host="local"}} 7.5 {int(ts * 1000)}' for cve, image, severity in findings]
-    images = {image for _, image, _ in findings}
-    lines += [f'vib_scan_timestamp{{image="{image}",host="local"}} {ts} {int(ts * 1000)}' for image in images]
-    lines.append(f"vib_images_scanned_total {len(images)} {int(ts * 1000)}")
-    lines.append(f"vib_last_scan_timestamp {ts} {int(ts * 1000)}")
+             f'has_fix="true",host="local"}} {value} {ms}'
+             for value, rows in ((7.5, findings), (0, gone)) for cve, image, severity in rows]
+    scanned = {image for _, image, _ in findings} | set(clean)
+    lines += [f'vib_scan_timestamp{{image="{image}",host="local"}} {ts} {ms}' for image in scanned]
+    lines.append(f"vib_images_scanned_total {len(scanned) if images is None else images} {ms}")
+    lines.append(f"vib_last_scan_timestamp {ts} {ms}")
     http(f"{VM}/api/v1/import/prometheus", "\n".join(lines).encode())
 
     def visible():
@@ -142,31 +148,80 @@ def expect_value(title, expected, index=0):
 
 def expect_cves(title, expected):
     def check():
-        got = sorted((r["metric"]["cve_id"], r["metric"]["image"]) for r in panel(title))
+        got = sorted((r["metric"].get("cve_id"), r["metric"].get("image")) for r in panel(title))
         if got != sorted(expected):
             raise Failed(f"expected {sorted(expected)}, got {got}")
     eventually(f"panel {title!r}", check)
 
 
+UNKNOWN = -1  # what the tiles map to "Unknown"
 HEADLINE = "Known-exploited CVEs in Your Environment"
 HIGH_EPSS = "High EPSS CVEs (>50%)"
 KEV_TABLE = "KEV Matches — Active Exploitation in Your Environment"
 EPSS_TABLE = "Top CVEs by EPSS Score"
 
 
+TREND = "Known-exploited CVEs Over Time"
+APP1 = [("CVE-2099-0001", "app:1", "HIGH"), ("CVE-2099-0002", "app:1", "LOW"), ("CVE-2099-0004", "app:1", "CRITICAL")]
+APP2 = [("CVE-2099-0001", "app:2", "HIGH")]
+
+
+def expect_unknown():
+    expect_value(HEADLINE, UNKNOWN)
+    expect_value(HIGH_EPSS, UNKNOWN)
+    expect_cves(TREND, [])
+    expect_cves(KEV_TABLE, [])
+    expect_cves(EPSS_TABLE, [])
+
+
+def check_no_scan_yet(stack):
+    print("== VIB has never finished a scan", flush=True)
+    stack.sync()
+    expect_value("Total KEV Catalog", 3)
+    expect_unknown()
+
+
 def check_matches(stack):
     print("== VIB reports exploited CVEs", flush=True)
-    vib_scan([("CVE-2099-0001", "app:1", "HIGH"), ("CVE-2099-0001", "app:2", "HIGH"),
-              ("CVE-2099-0002", "app:1", "LOW"), ("CVE-2099-0004", "app:1", "CRITICAL")])
+    vib_scan(APP1 + APP2, age=300)
     stack.sync()
     expect_value(HEADLINE, 2)
-    expect_value("Known-exploited CVEs Over Time", 2)
-    expect_value("Total KEV Catalog", 3)
+    expect_value(TREND, 2)
     expect_value(HIGH_EPSS, 3)
     expect_value("EPSS Score Distribution Over Time", 0.91)
     exploited = [("CVE-2099-0001", "app:1"), ("CVE-2099-0001", "app:2"), ("CVE-2099-0002", "app:1")]
     expect_cves(KEV_TABLE, exploited)
     expect_cves(EPSS_TABLE, exploited + [("CVE-2099-0004", "app:1")])
+
+
+def check_unreachable(stack):
+    print("== VIB is unreachable", flush=True)
+    stack.sync(vib_url="http://127.0.0.1:1")
+    expect_unknown()
+
+
+def check_failed_image(stack):
+    print("== app:1 is fixed, and VIB could not scan app:2", flush=True)
+    vib_scan([], clean=["app:1"], age=200)
+    stack.sync()
+    expect_value(HEADLINE, 1)
+    expect_cves(KEV_TABLE, [("CVE-2099-0001", "app:2")])
+
+
+def check_no_images(stack):
+    print("== app:2 is gone, and VIB found no images", flush=True)
+    vib_scan([], gone=APP2, images=0, age=100)
+    stack.sync()
+    expect_unknown()
+
+
+def check_clean(stack):
+    print("== VIB finds nothing", flush=True)
+    vib_scan([], clean=["app:1"], age=10)
+    stack.sync()
+    expect_value(HEADLINE, 0)
+    expect_value(HIGH_EPSS, 0)
+    expect_cves(KEV_TABLE, [])
 
 
 def check_service(stack):
@@ -189,7 +244,9 @@ def main():
         stack.compose("up", "-d", "--build")
         eventually("VictoriaMetrics", lambda: http(f"{VM}/health"))
         eventually("Grafana", lambda: http(f"{GRAFANA}/api/health"), 120)
-        check_matches(stack)
+        for check in (check_no_scan_yet, check_matches, check_unreachable, check_failed_image,
+                      check_no_images, check_clean):
+            check(stack)
         check_service(stack)
     except (Failed, subprocess.CalledProcessError) as e:
         stack.compose("logs", "--tail", "60", check=False)

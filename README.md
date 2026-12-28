@@ -79,6 +79,18 @@ VIB_VICTORIAMETRICS_URL=http://vib-victoriametrics:8428
 
 ---
 
+### When TIB cannot tell
+
+A failed check is not a clean result. TIB leaves out the `tib_kev_*` environment metrics, and the dashboard shows **Unknown** instead of 0, when:
+
+- VIB's VictoriaMetrics cannot be reached
+- VIB has not completed a scan in the last 48 hours, or its last scan covered no images
+- the KEV catalog has never been synced
+
+An image that VIB failed to scan, or on a host that was offline, keeps the findings of its last good scan for up to 48 hours. This needs VIB 0.2.0 or newer: older versions do not mark removed images, so those would be counted for up to 48 hours too.
+
+---
+
 ## Metrics
 
 | Metric | Labels | Description |
@@ -86,7 +98,9 @@ VIB_VICTORIAMETRICS_URL=http://vib-victoriametrics:8428
 | `tib_kev_distinct_cves` | — | Distinct KEV CVEs present in scanned images (a CVE on three images counts once). **This is the headline number.** |
 | `tib_kev_affected_images` | — | Distinct images containing at least one KEV-listed CVE |
 | `tib_kev_matches_in_environment` | — | Number of `tib_kev_match` rows (one per CVE x image x severity). Kept for compatibility; prefer the two above |
-| `tib_vib_cve_rows_correlated` | — | How many VIB CVE rows the last correlation read. `0` with a healthy VIB means the correlation ran on nothing |
+| `tib_vib_cve_rows_correlated` | — | How many VIB CVE rows the last correlation read. `0` means VIB reported no findings |
+| `tib_vib_up` | — | 1 when VIB's findings could be read, 0 when they could not. Absent when VIB is not configured |
+| `tib_vib_last_scan_timestamp` | — | When VIB's last completed scan started (Unix seconds) |
 | `tib_kev_match` | `cve_id`, `image`, `severity`, `vendor`, `product`, `due_date`, `ransomware` | 1 per active KEV match |
 | `tib_cve_epss_score` | `cve_id`, `image`, `severity` | EPSS exploitation probability (0–1) |
 | `tib_cve_epss_percentile` | `cve_id`, `image` | EPSS percentile rank |

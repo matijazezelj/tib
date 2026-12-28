@@ -20,6 +20,10 @@
   sync, and retries transient feed and ingest failures
 
 ### Fixed
+- TIB reported 0 known-exploited CVEs, on a green tile, when it could not reach VIB, when VIB had not finished a scan, or before the first KEV sync.
+  It now leaves the exposure metrics out and the dashboard shows "Unknown". New gauges `tib_vib_up` and `tib_vib_last_scan_timestamp` say why.
+- Findings disappeared when VIB failed to scan an image or could not reach its host. They now stay until the image is scanned again, for up to 48 h.
+- A VIB scan interval above 8 h made TIB report 0 between scans.
 - `last_over_time(...[8h])` spans two syncs, so a row the previous sync reported and the latest did not was still counted. The collector read VIB that way and
   correlated 15,123 CVE rows where VIB's latest scan had 10,800, which moved "High EPSS CVEs" from 30 to 46 and affected images from 3 to 5 with nothing new deployed.
   The collector now keeps only rows from VIB's last completed scan or newer, and the per-CVE panels (High EPSS, EPSS distribution, KEV matches, top EPSS) keep only
