@@ -15,12 +15,12 @@
       "id": 1,
       "type": "stat",
       "title": "Known-exploited CVEs in Your Environment",
-      "description": "Running containers with CVEs on the CISA Known Exploited Vulnerabilities catalog",
+      "description": "CVEs in your running containers that are on the CISA Known Exploited Vulnerabilities catalog. Unknown means TIB could not read VIB's findings, or has no KEV catalog yet.",
       "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
       "options": {
         "reduceOptions": { "calcs": ["lastNotNull"] },
         "colorMode": "background",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "center",
         "textMode": "auto",
         "orientation": "auto"
@@ -37,13 +37,14 @@
               { "color": "red", "value": 1 }
             ]
           },
-          "mappings": []
+          "mappings": [{ "type": "value", "options": { "-1": { "text": "Unknown", "color": "#808080", "index": 0 } } }]
         }
       },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "tib-vm" },
-          "expr": "last_over_time(tib_kev_distinct_cves[8h])",
+          "expr": "last_over_time(tib_kev_distinct_cves[8h]) and tlast_over_time(tib_kev_distinct_cves[8h]) >= scalar(tlast_over_time(tib_kev_total[8h])) or on() vector(-1)",
+          "instant": true,
           "legendFormat": "Distinct KEV CVEs",
           "refId": "A"
         }
@@ -86,7 +87,7 @@
       "id": 3,
       "type": "stat",
       "title": "High EPSS CVEs (>50%)",
-      "description": "CVEs in environment with >50% exploitation probability",
+      "description": "CVE and image pairs in your environment with >50% exploitation probability. Unknown means TIB could not read VIB's findings, or has no EPSS scores yet.",
       "gridPos": { "h": 4, "w": 4, "x": 10, "y": 0 },
       "options": {
         "reduceOptions": { "calcs": ["lastNotNull"] },
@@ -108,13 +109,14 @@
               { "color": "orange", "value": 1 }
             ]
           },
-          "mappings": []
+          "mappings": [{ "type": "value", "options": { "-1": { "text": "Unknown", "color": "#808080", "index": 0 } } }]
         }
       },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "tib-vm" },
-          "expr": "count((last_over_time(tib_cve_epss_score[8h]) and tlast_over_time(tib_cve_epss_score[8h]) >= scalar(tlast_over_time(tib_kev_total[8h]))) > 0.5) or vector(0)",
+          "expr": "count((last_over_time(tib_cve_epss_score[8h]) and tlast_over_time(tib_cve_epss_score[8h]) >= scalar(tlast_over_time(tib_kev_total[8h]))) > 0.5) or (0 * max((last_over_time(tib_vib_up[8h]) == 1) and on() (last_over_time(tib_feed_entries_total{feed=\"epss\"}[8h]) > 0))) or on() vector(-1)",
+          "instant": true,
           "legendFormat": "High EPSS",
           "refId": "A"
         }
@@ -179,7 +181,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "tib-vm" },
-          "expr": "last_over_time(tib_kev_distinct_cves[8h])",
+          "expr": "last_over_time(tib_kev_distinct_cves[8h]) and tlast_over_time(tib_kev_distinct_cves[8h]) >= scalar(tlast_over_time(tib_kev_total[8h]))",
           "legendFormat": "Distinct KEV CVEs",
           "refId": "A"
         }

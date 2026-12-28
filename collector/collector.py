@@ -14,6 +14,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple, Optional
 
 import requests
 import schedule
@@ -181,36 +182,60 @@ def sync_epss(conn: sqlite3.Connection) -> int:
 
 # ── VIB integration ───────────────────────────────────────────────────────────
 
-def fetch_vib_cves() -> list[dict]:
-    """Query VIB's VictoriaMetrics for current CVE metrics."""
-    if not VIB_VICTORIAMETRICS_URL:
-        return []
+# How far back to look for VIB's data. VIB itself looks back 48h when it writes 0 for findings
+# that are gone, so a longer window here could bring back images that no longer exist.
+VIB_LOOKBACK = "48h"
 
-    # The 8h window can span two VIB scans, and on its own it also returns rows the
-    # previous scan reported and the latest did not. VIB stamps every sample with its
-    # scan's start time and pushes that start time as vib_last_scan_timestamp once the
-    # scan completes, so keep rows from the last completed scan or newer. VIB writes 0
-    # for a CVE a scan no longer reports, so a 0 row is a resolved CVE, not a live one.
+
+class VibData(NamedTuple):
+    """What VIB said. cves is None when its findings are unknown, which is not the same as none."""
+    cves: Optional[list[dict]]
+    last_scan: Optional[float] = None
+
+
+def _query_vib(query: str) -> list[dict]:
+    r = SESSION.get(f"{VIB_VICTORIAMETRICS_URL}/api/v1/query", params={"query": query}, timeout=15)
+    r.raise_for_status()
+    body = r.json()
+    if body.get("status") != "success" or body.get("isPartial"):
+        raise ValueError("VictoriaMetrics returned an error or a partial result")
+    return body["data"]["result"]
+
+
+def fetch_vib_cves() -> VibData:
+    """Read the current findings from VIB's VictoriaMetrics."""
+    if not VIB_VICTORIAMETRICS_URL:
+        return VibData(None)
+
+    # VIB stamps every sample with its scan's start time, and vib_scan_timestamp holds the last
+    # successful scan of each image. A finding is current if that scan reported it. An image whose
+    # scan failed, or whose host was offline, keeps the findings of its last good scan. VIB writes 0
+    # for the findings of an image that is gone.
     query = (
-        "(last_over_time(vib_cve_info[8h]) > 0) and "
-        "tlast_over_time(vib_cve_info[8h]) >= "
-        "scalar(last_over_time(vib_last_scan_timestamp[8h])) - 1"
+        f"(last_over_time(vib_cve_info[{VIB_LOOKBACK}]) > 0) and "
+        f"(tlast_over_time(vib_cve_info[{VIB_LOOKBACK}]) >= on(image, host) group_left() "
+        f"(last_over_time(vib_scan_timestamp[{VIB_LOOKBACK}]) - 1))"
     )
     try:
-        r = SESSION.get(
-            f"{VIB_VICTORIAMETRICS_URL}/api/v1/query",
-            params={"query": query},
-            timeout=15,
-        )
-        r.raise_for_status()
-        result = r.json().get("data", {}).get("result", [])
+        scans = _query_vib(f"last_over_time(vib_last_scan_timestamp[{VIB_LOOKBACK}])")
+        if not scans:
+            logger.warning("VIB has not completed a scan in the last %s", VIB_LOOKBACK)
+            return VibData(None)
+        last_scan = max(float(series["value"][1]) for series in scans)
+        result = _query_vib(query)
+        if not result:
+            # VIB also completes a scan when it found no images at all, e.g. without Docker access.
+            images = _query_vib(f"last_over_time(vib_images_scanned_total[{VIB_LOOKBACK}])")
+            if not any(float(series["value"][1]) > 0 for series in images):
+                logger.warning("VIB's last scan covered no images")
+                return VibData(None, last_scan)
     except Exception as e:
-        logger.warning("Could not reach VIB VictoriaMetrics: %s", e)
-        return []
+        logger.warning("Could not read VIB's VictoriaMetrics: %s", e)
+        return VibData(None)
 
     cves = []
     for series in result:
-        if float(series.get("value", [0, "1"])[1]) <= 0:
+        if float(series["value"][1]) <= 0:
             continue
         labels = series.get("metric", {})
         cves.append({
@@ -220,7 +245,7 @@ def fetch_vib_cves() -> list[dict]:
             "severity": labels.get("severity", ""),
             "has_fix": labels.get("has_fix", ""),
         })
-    return cves
+    return VibData(cves, last_scan)
 
 
 # ── Metric helpers ────────────────────────────────────────────────────────────
@@ -233,10 +258,9 @@ def _ts_ms() -> int:
     return int(datetime.now(timezone.utc).timestamp() * 1000)
 
 
-def push_metrics(conn: sqlite3.Connection, vib_cves: list[dict]) -> None:
+def push_metrics(conn: sqlite3.Connection, vib: VibData) -> None:
     lines = []
     ts = _ts_ms()
-    now_iso = datetime.now(timezone.utc).isoformat()
 
     # Feed sizes
     for row in conn.execute("SELECT feed, entry_count, last_synced FROM feed_meta"):
@@ -251,14 +275,18 @@ def push_metrics(conn: sqlite3.Connection, vib_cves: list[dict]) -> None:
     kev_total = conn.execute("SELECT COUNT(*) FROM kev").fetchone()[0]
     lines.append(f"tib_kev_total {kev_total} {ts}")
 
-    if not vib_cves:
-        lines.append(f"tib_kev_matches_in_environment 0 {ts}")
-        lines.append(f"tib_kev_distinct_cves 0 {ts}")
-        lines.append(f"tib_kev_affected_images 0 {ts}")
-        lines.append(f"tib_vib_cve_rows_correlated 0 {ts}")
+    # 1 when VIB's findings are known, 0 when they are not, absent when VIB is not configured.
+    if VIB_VICTORIAMETRICS_URL:
+        lines.append(f"tib_vib_up {0 if vib.cves is None else 1} {ts}")
+    if vib.last_scan is not None:
+        lines.append(f"tib_vib_last_scan_timestamp {vib.last_scan} {ts}")
+
+    # Without VIB's findings there is nothing to count, and a 0 would read as "you are clean".
+    if vib.cves is None:
         _push_lines(lines)
         return
 
+    vib_cves = vib.cves
     affected = sorted(
         {(c["cve_id"], c["image"], c["severity"]) for c in vib_cves if c["cve_id"]}
     )
@@ -304,15 +332,15 @@ def push_metrics(conn: sqlite3.Connection, vib_cves: list[dict]) -> None:
                 f'ransomware="{_safe_label(ransomware or "Unknown")}"}} 1 {ts}'
             )
 
-    lines.append(f"tib_kev_matches_in_environment {kev_matches} {ts}")
-    # The line above counts (CVE, image, severity) rows, which is neither "how many
+    # The first line counts (CVE, image, severity) rows, which is neither "how many
     # known-exploited CVEs do I have" nor "how many images are affected" -- and the
     # README did not say which. Export both questions explicitly.
-    lines.append(f"tib_kev_distinct_cves {len(kev_cves)} {ts}")
-    lines.append(f"tib_kev_affected_images {len(kev_images)} {ts}")
-    # When the VIB data this correlation used was read, and how many CVE rows it
-    # contained. A correlation computed from an empty or half-loaded VIB looks
-    # identical to a clean bill of health unless this is visible.
+    # Before the first KEV sync, "no match" only means there was nothing to compare with.
+    if kev_total:
+        lines.append(f"tib_kev_matches_in_environment {kev_matches} {ts}")
+        lines.append(f"tib_kev_distinct_cves {len(kev_cves)} {ts}")
+        lines.append(f"tib_kev_affected_images {len(kev_images)} {ts}")
+    # How many CVE rows this correlation used: 0 means VIB reported no findings.
     lines.append(f"tib_vib_cve_rows_correlated {len(vib_cves)} {ts}")
     _push_lines(lines)
     logger.info(
@@ -343,13 +371,15 @@ def run_sync(conn: sqlite3.Connection) -> None:
     sync_kev(conn)
     sync_epss(conn)
 
-    vib_cves = fetch_vib_cves()
-    if vib_cves:
-        logger.info("Retrieved %d CVEs from VIB", len(vib_cves))
+    vib = fetch_vib_cves()
+    if vib.cves is not None:
+        logger.info("Retrieved %d CVEs from VIB", len(vib.cves))
+    elif VIB_VICTORIAMETRICS_URL:
+        logger.warning("VIB's findings are unknown — exposure is not reported")
     else:
-        logger.info("VIB not configured or unreachable — skipping correlation")
+        logger.info("VIB not configured — skipping correlation")
 
-    push_metrics(conn, vib_cves)
+    push_metrics(conn, vib)
     logger.info("─── TIB sync complete ───")
 
 
