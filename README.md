@@ -59,6 +59,8 @@ Open **http://localhost:3002** — login `admin` / your `GRAFANA_ADMIN_PASSWORD`
 | `SYNC_INTERVAL_HOURS` | `6` | Feed sync frequency |
 | `SYNC_ON_STARTUP` | `true` | Sync feeds immediately on start |
 | `VIB_VICTORIAMETRICS_URL` | — | VIB's VictoriaMetrics URL for CVE correlation |
+| `GRAFANA_IMAGE` | pinned in `docker-compose.yml` | Full Grafana image reference (`grafana/grafana:<tag>`) |
+| `VICTORIAMETRICS_IMAGE` | pinned in `docker-compose.yml` | Full VictoriaMetrics image reference (`victoriametrics/victoria-metrics:<tag>`) |
 
 ### Connecting to VIB
 
