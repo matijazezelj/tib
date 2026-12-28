@@ -194,6 +194,48 @@ def check_matches(stack):
     expect_cves(EPSS_TABLE, exploited + [("CVE-2099-0004", "app:1")])
 
 
+def epss(scores=()):
+    """The EPSS fixture, scored just now, with some scores replaced."""
+    text = (FIXTURES / "epss.csv").read_text().replace(
+        "2026-12-01T12:00:00Z", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+    for old, new in scores:
+        assert old in text
+        text = text.replace(old, new)
+    return gzip.compress(text.encode())
+
+
+def expect_feeds(fresh, up):
+    def check():
+        for name, expected in (("tib_feed_fresh", fresh), ("tib_feed_up", up)):
+            got = {r["metric"]["feed"]: int(r["value"][1]) for r in query(f"last_over_time({name}[8h])")}
+            if got != expected:
+                raise Failed(f"{name}: expected {expected}, got {got}")
+    eventually("feed status", check)
+
+
+def check_broken_feed(stack):
+    print("== KEV serves an error page, EPSS raises a score", flush=True)
+    expect_feeds({"cisa-kev": 1, "epss": 1}, {"cisa-kev": 1, "epss": 1})
+    stack.publish("kev.json", b"<html>Down for maintenance</html>")
+    stack.publish("epss.csv.gz", epss([("CVE-2099-0002,0.20000", "CVE-2099-0002,0.70000")]))
+    stack.sync()
+    expect_feeds({"cisa-kev": 1, "epss": 1}, {"cisa-kev": 0, "epss": 1})
+    expect_value("Total KEV Catalog", 3)
+    expect_value(HEADLINE, 2)
+    expect_value(HIGH_EPSS, 4)
+
+
+def check_new_kev_entry(stack):
+    print("== KEV is back and lists a CVE that VIB already found", flush=True)
+    catalog = json.loads((FIXTURES / "kev.json").read_text())
+    catalog["vulnerabilities"].append(catalog["vulnerabilities"][1] | {"cveID": "CVE-2099-0004"})
+    catalog |= {"count": 4, "catalogVersion": "2026.12.02", "dateReleased": "2026-12-02T12:00:00.0000Z"}
+    stack.publish("kev.json", json.dumps(catalog).encode())
+    stack.sync()
+    expect_feeds({"cisa-kev": 1, "epss": 1}, {"cisa-kev": 1, "epss": 1})
+    expect_value(HEADLINE, 3)
+
+
 def check_unreachable(stack):
     print("== VIB is unreachable", flush=True)
     stack.sync(vib_url="http://127.0.0.1:1")
@@ -230,6 +272,11 @@ def check_service(stack):
                            check=True, capture_output=True, text=True).stdout.strip()
     if state != "true 0":
         raise Failed(f"tib-collector is not staying up: running, restarts = {state}")
+    stack.compose("stop", "tib-collector")
+    code = subprocess.run(["docker", "inspect", "-f", "{{.State.ExitCode}}", "tib-collector"],
+                          check=True, capture_output=True, text=True).stdout.strip()
+    if code != "0":
+        raise Failed(f"tib-collector did not stop cleanly: exit code {code}")
 
 
 def main():
@@ -240,12 +287,12 @@ def main():
     stack = Stack(feeds)
     try:
         stack.publish("kev.json", (FIXTURES / "kev.json").read_bytes())
-        stack.publish("epss.csv.gz", gzip.compress((FIXTURES / "epss.csv").read_bytes()))
+        stack.publish("epss.csv.gz", epss())
         stack.compose("up", "-d", "--build")
         eventually("VictoriaMetrics", lambda: http(f"{VM}/health"))
         eventually("Grafana", lambda: http(f"{GRAFANA}/api/health"), 120)
-        for check in (check_no_scan_yet, check_matches, check_unreachable, check_failed_image,
-                      check_no_images, check_clean):
+        for check in (check_no_scan_yet, check_matches, check_broken_feed, check_new_kev_entry,
+                      check_unreachable, check_failed_image, check_no_images, check_clean):
             check(stack)
         check_service(stack)
     except (Failed, subprocess.CalledProcessError) as e:

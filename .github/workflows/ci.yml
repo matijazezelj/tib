@@ -24,7 +24,7 @@ jobs:
           sed -i -E 's/=(GENERATE_ME|CHANGE_ME)$/='"$(openssl rand -hex 16)"'/' .env
           docker compose config >/tmp/compose.yml
       - name: Python syntax
-        run: python -m py_compile collector/collector.py
+        run: python -m py_compile $(git ls-files '*.py')
       - name: Collector tests
         run: |
           pip install -q -r collector/requirements.txt

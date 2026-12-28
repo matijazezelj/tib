@@ -8,7 +8,14 @@
 - `KEV_FEED_URL` and `EPSS_FEED_URL`, to fetch the feeds from an internal mirror
 - `make smoke`: an end-to-end test with real containers and made-up feeds, which also runs in CI
 
+- Metrics for feed health: `tib_feed_fresh`, `tib_feed_up`, `tib_feed_source_timestamp_seconds`, `tib_feed_refreshes_total`,
+  `tib_feed_refresh_duration_seconds`, `tib_feed_rejected_records` and `tib_feed_duplicate_records`, and a "Feed Status" tile
+- `KEV_INTERVAL_HOURS`, `EPSS_INTERVAL_HOURS`, `FEED_MAX_AGE_HOURS` and `FEED_MAX_SHRINK_PERCENT`
+- KEV notes, CWE IDs and the forensic triage field are stored
+
 ### Changed
+- A feed that has not changed is no longer downloaded and written again
+- The database has a schema version and is upgraded on start. An older TIB can still read an upgraded database
 - `GRAFANA_TAG` and `VICTORIAMETRICS_TAG` are replaced by `GRAFANA_IMAGE` and `VICTORIAMETRICS_IMAGE`, which take a full image reference. The old
   names are now ignored: remove them from an existing `.env`. Dependabot cannot update an image whose tag alone is a variable.
 - EPSS now loads from the published bulk CSV snapshot instead of the per-CVE
@@ -20,6 +27,9 @@
   sync, and retries transient feed and ingest failures
 
 ### Fixed
+- A feed is checked in full before it replaces the current data, and replaced in one step. An empty KEV file used to count as a good sync.
+- Entries that CISA removed from KEV stayed in TIB forever
+- `docker compose stop` waited 10 seconds and then killed the collector. It now stops at once, also in the middle of a sync.
 - TIB reported 0 known-exploited CVEs, on a green tile, when it could not reach VIB, when VIB had not finished a scan, or before the first KEV sync.
   It now leaves the exposure metrics out and the dashboard shows "Unknown". New gauges `tib_vib_up` and `tib_vib_last_scan_timestamp` say why.
 - Findings disappeared when VIB failed to scan an image or could not reach its host. They now stay until the image is scanned again, for up to 48 h.

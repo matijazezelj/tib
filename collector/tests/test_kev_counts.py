@@ -1,7 +1,5 @@
 import os
-import sqlite3
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -9,16 +7,13 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import collector  # noqa: E402
 import requests  # noqa: E402
+import storage  # noqa: E402
 
 EXPOSURE = ("tib_kev_matches_in_environment", "tib_kev_distinct_cves", "tib_kev_affected_images")
 
 
 def make_db(kev_ids):
-    with tempfile.TemporaryDirectory() as tmp, mock.patch.object(collector, "DB_PATH", Path(tmp) / "tib.db"):
-        disk = collector.init_db()
-        conn = sqlite3.connect(":memory:")
-        disk.backup(conn)
-        disk.close()
+    conn = storage.open_db(Path(":memory:"))
     for cid in kev_ids:
         conn.execute(
             "INSERT INTO kev (cve_id, vendor_project, product, due_date, known_ransomware) VALUES (?,?,?,?,?)",
