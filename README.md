@@ -145,7 +145,7 @@ Expect about 15 MB of disk per month of EPSS history. That was measured on Decem
 
 ### Backup and restore
 
-`make backup` writes one file to `backups/` while TIB keeps running. It holds the database, with the feeds and their history, and TIB's metrics for the graphs. The metrics name your images, so treat the file as private. Changes you made in Grafana itself are not in it.
+`make backup` writes one file to `backups/` while TIB keeps running. It holds the database, with the feeds and their history, and TIB's metrics for the graphs. The metrics name your images, so treat the file as private. Not in it are your `.env`, the files in `imports/` and changes you made in Grafana itself: copy those separately.
 
 To restore, also on another machine, start TIB and run `make restore FILE=...`. It replaces the database, adds the metrics to the ones already there, and then gets the current feeds. A damaged file is refused before anything changes. A backup from an older TIB works, one from a newer TIB does not.
 
@@ -157,7 +157,7 @@ The exception is `tib-data-owner`. It starts first, gives a data volume from an 
 
 ### When TIB cannot tell
 
-A failed check is not a clean result. TIB leaves out the `tib_kev_*` environment metrics, and the dashboard shows **Unknown** instead of 0, when:
+A failed check is not a clean result. TIB leaves out its totals (`tib_kev_distinct_cves`, `tib_kev_affected_images` and `tib_kev_matches_in_environment`), and the dashboard shows **Unknown** instead of 0, when:
 
 - there is nothing to check: VIB is not configured and the import folder is empty
 - VIB's VictoriaMetrics cannot be reached
@@ -230,10 +230,15 @@ make smoke       # end-to-end test in a throwaway stack (stop TIB first)
 
 | Tool | What it does |
 |------|-------------|
-| [VIB](https://github.com/matijazezelj/vib) | Vulnerability in a Box — CVE scanning of running containers |
-| [SIB](https://github.com/matijazezelj/sib) | Security Intelligence in a Box — alert triage via LLM |
-| [AIB](https://github.com/matijazezelj/aib) | Asset Inventory in a Box — asset graph |
-| **TIB** | **Threat Intelligence in a Box** |
+| **TIB** | **Threat intelligence in a box** |
+| [VIB](https://github.com/matijazezelj/vib) | Vulnerabilities in a box: scans your running containers for CVEs |
+| [SIB](https://github.com/matijazezelj/sib) | SIEM in a box |
+| [NIB](https://github.com/matijazezelj/nib) | NIDS in a box |
+| [CIB](https://github.com/matijazezelj/cib) | Compliance in a box |
+| [IIB](https://github.com/matijazezelj/iib) | Identity in a box |
+| [PIB](https://github.com/matijazezelj/pib) | PKI in a box |
+| [AIB](https://github.com/matijazezelj/aib) | Infrastructure asset graph, impact analysis, drift and security audit |
+| [XIB](https://github.com/matijazezelj/xib) | Security in a box: runs VIB, TIB, CIB, IIB and PIB together |
 
 ---
 

@@ -29,6 +29,7 @@ Run `git pull` and `make up`. Your data stays, and the database is upgraded on s
 - `KEV_FEED_URL` and `EPSS_FEED_URL`, to fetch the feeds from an internal mirror
 - `KEV_INTERVAL_HOURS`, `EPSS_INTERVAL_HOURS`, `FEED_MAX_AGE_HOURS`, `FEED_MAX_SHRINK_PERCENT` and `BIND_ADDR`
 - A health check for the collector container
+- KEV notes, CWE IDs and the forensic triage field, in the API
 - `make smoke`, an end-to-end test with real containers and made-up feeds. It also runs in CI
 - Weekly Dependabot updates with a 7-day cooldown
 
@@ -36,6 +37,7 @@ Run `git pull` and `make up`. Your data stays, and the database is upgraded on s
 - EPSS comes from the published file with all scores, instead of one request per CVE. It no longer depends on VIB
 - A feed is checked in full before it replaces the current data, and replaced in one step. An empty KEV file used to count as a good sync
 - A feed that has not changed is not downloaded and written again
+- The database has a schema version and is upgraded on start
 - `make up` and `docker compose up` rebuild the collector when its code changed
 - The collector waits for VictoriaMetrics before its first sync, and retries failed downloads
 - The headline counts distinct CVEs. It used to count one CVE several times when it was in several images
@@ -57,7 +59,7 @@ Run `git pull` and `make up`. Your data stays, and the database is upgraded on s
 
 ### Security
 - The collector no longer runs as root. An existing data volume is handed over at the first start
-- All containers have a read-only file system, no Linux capabilities (except `CHOWN` for `tib-data-owner`) and `no-new-privileges`
+- All containers have a read-only file system, no Linux capabilities (except `CHOWN` for `tib-data-owner`) and `no-new-privileges`. `curl` is gone from the collector image
 - Grafana and VictoriaMetrics were reachable from the whole network. VictoriaMetrics has no password, so anyone there could read and change the data.
   Both now listen on `127.0.0.1` unless `BIND_ADDR` says otherwise
 - Grafana no longer has a default admin password
