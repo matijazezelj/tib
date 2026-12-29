@@ -162,6 +162,7 @@ def expect_cves(title, expected):
 UNKNOWN = -1  # what the tiles map to "Unknown"
 HEADLINE = "Your Known-exploited CVEs"
 HIGH_EPSS = "EPSS Above 50%"
+EPSS_GRAPH = "CVEs With EPSS Above 50% Over Time"
 KEV_TABLE = "Exposure to Known Exploited Vulnerabilities"
 EPSS_TABLE = "Top CVEs by EPSS Score"
 
@@ -174,6 +175,7 @@ APP2 = [("CVE-2099-0001", "app:2", "HIGH")]
 def expect_unknown():
     expect_value(HEADLINE, UNKNOWN)
     expect_value(HIGH_EPSS, UNKNOWN)
+    expect("the graph has a gap", panel(EPSS_GRAPH), [])
     expect_cves(TREND, [])
     expect_cves(KEV_TABLE, [])
     expect_cves(EPSS_TABLE, [])
@@ -231,8 +233,8 @@ def check_matches(stack):
     stack.sync()
     expect_value(HEADLINE, 2)
     expect_value(TREND, 2)
-    expect_value(HIGH_EPSS, 3)
-    expect_value("EPSS Score Distribution Over Time", 0.91)
+    expect_value(HIGH_EPSS, 2)  # one of them is in two images
+    expect_value(EPSS_GRAPH, 2)
     exploited = [("CVE-2099-0001", "app:1"), ("CVE-2099-0001", "app:2"), ("CVE-2099-0002", "app:1")]
     expect_cves(KEV_TABLE, exploited)
     expect_cves(EPSS_TABLE, exploited + [("CVE-2099-0004", "app:1")])
@@ -269,7 +271,8 @@ def check_broken_feed(stack):
     expect_feeds({"cisa-kev": 1, "epss": 1}, {"cisa-kev": 0, "epss": 1})
     expect_value("Total KEV Catalog", 3)
     expect_value(HEADLINE, 2)
-    expect_value(HIGH_EPSS, 4)
+    expect_value(HIGH_EPSS, 3)
+    expect_value(EPSS_GRAPH, 3)
     expect("last try", {r["metric"]["feed"]: r["value"][1] for r in panel("Feed Health", 1)}, {"cisa-kev": "0", "epss": "1"})
 
 
@@ -338,6 +341,7 @@ def check_clean(stack):
     stack.sync()
     expect_value(HEADLINE, 0)
     expect_value(HIGH_EPSS, 0)
+    expect_value(EPSS_GRAPH, 0)
     expect_cves(KEV_TABLE, [])
 
 
@@ -357,7 +361,7 @@ def check_imports(stack):
     vib_scan(APP2, clean=["app:1"], age=5)
     stack.sync()
     expect_value(HEADLINE, 2)
-    expect_value(HIGH_EPSS, 3)
+    expect_value(HIGH_EPSS, 2)
     expect_cves(KEV_TABLE, [("CVE-2099-0001", "app:2"), ("CVE-2099-0001", "shop:1"), ("CVE-2099-0002", "todo.txt")])
 
     expect("fixes", {r["metric"]["image"]: r["metric"]["fix_available"] for r in panel(KEV_TABLE)},
@@ -368,6 +372,7 @@ def check_imports(stack):
     stack.sync(vib_url="")
     expect_value(HEADLINE, UNKNOWN)
     expect_value(HIGH_EPSS, UNKNOWN)
+    expect("the graph has a gap", panel(EPSS_GRAPH), [])
     expect_cves(KEV_TABLE, [("CVE-2099-0002", "todo.txt")])
     status = cli("status")
     if "shop.json: NOT USED: not valid JSON" not in status or "todo.txt: 1 CVEs" not in status:

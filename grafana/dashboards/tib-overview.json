@@ -88,7 +88,7 @@
       "id": 3,
       "type": "stat",
       "title": "EPSS Above 50%",
-      "description": "CVE and image pairs in your environment with >50% exploitation probability. Unknown means there is nothing to check yet, TIB could not read VIB or an imported file, or it has no EPSS scores yet.",
+      "description": "Your CVEs with an EPSS score above 50%: the estimated chance that a CVE is exploited in the next 30 days. A CVE in three images counts once. Unknown means there is nothing to check yet, TIB could not read VIB or an imported file, or it has no EPSS scores yet.",
       "gridPos": { "h": 4, "w": 4, "x": 9, "y": 0 },
       "options": {
         "reduceOptions": { "calcs": ["lastNotNull"] },
@@ -116,7 +116,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "tib-vm" },
-          "expr": "(count((last_over_time(tib_cve_epss_score[8h]) and tlast_over_time(tib_cve_epss_score[8h]) >= scalar(tlast_over_time(tib_kev_total[8h]))) > 0.5) or (0 * max((last_over_time(tib_exposure_known[8h]) == 1) and on() (last_over_time(tib_feed_entries_total{feed=\"epss\"}[8h]) > 0)))) and on() (last_over_time(tib_exposure_known[8h]) == 1) or on() vector(-1)",
+          "expr": "(count(count by (cve_id) ((last_over_time(tib_cve_epss_score[8h]) and tlast_over_time(tib_cve_epss_score[8h]) >= scalar(tlast_over_time(tib_kev_total[8h]))) > 0.5)) or (0 * max((last_over_time(tib_exposure_known[8h]) == 1) and on() (last_over_time(tib_feed_entries_total{feed=\"epss\"}[8h]) > 0)))) and on() (last_over_time(tib_exposure_known[8h]) == 1) or on() vector(-1)",
           "instant": true,
           "legendFormat": "High EPSS",
           "refId": "A"
@@ -238,6 +238,7 @@
       "id": 5,
       "type": "timeseries",
       "title": "Known-exploited CVEs Over Time",
+      "description": "A gap means that TIB could not tell at that time.",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
       "options": {
         "tooltip": { "mode": "multi", "sort": "none" },
@@ -245,16 +246,18 @@
       },
       "fieldConfig": {
         "defaults": {
-          "color": { "mode": "palette-classic" },
+          "color": { "mode": "fixed", "fixedColor": "red" },
           "custom": {
             "drawStyle": "line",
             "lineInterpolation": "stepAfter",
             "fillOpacity": 15,
             "pointSize": 5,
             "showPoints": "auto",
-            "spanNulls": true
+            "spanNulls": false
           },
-          "unit": "short"
+          "unit": "short",
+          "min": 0,
+          "decimals": 0
         }
       },
       "targets": [
@@ -269,40 +272,35 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "EPSS Score Distribution Over Time",
-      "description": "Max EPSS score seen in environment",
+      "title": "CVEs With EPSS Above 50% Over Time",
+      "description": "How many of your CVEs are likely to be exploited in the next 30 days. A gap means that TIB could not tell at that time.",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
       "options": {
-        "tooltip": { "mode": "multi", "sort": "desc" },
+        "tooltip": { "mode": "multi", "sort": "none" },
         "legend": { "displayMode": "list", "placement": "bottom" }
       },
       "fieldConfig": {
         "defaults": {
-          "color": { "mode": "palette-classic" },
+          "color": { "mode": "fixed", "fixedColor": "orange" },
           "custom": {
             "drawStyle": "line",
-            "lineInterpolation": "smooth",
-            "fillOpacity": 10,
+            "lineInterpolation": "stepAfter",
+            "fillOpacity": 15,
+            "pointSize": 5,
             "showPoints": "auto",
-            "spanNulls": true
+            "spanNulls": false
           },
-          "unit": "percentunit",
+          "unit": "short",
           "min": 0,
-          "max": 1
+          "decimals": 0
         }
       },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "tib-vm" },
-          "expr": "max(last_over_time(tib_cve_epss_score[8h]) and tlast_over_time(tib_cve_epss_score[8h]) >= scalar(tlast_over_time(tib_kev_total[8h])))",
-          "legendFormat": "Max EPSS",
+          "expr": "(count(count by (cve_id) ((last_over_time(tib_cve_epss_score[8h]) and tlast_over_time(tib_cve_epss_score[8h]) >= scalar(tlast_over_time(tib_kev_total[8h]))) > 0.5)) or (0 * max((last_over_time(tib_exposure_known[8h]) == 1) and on() (last_over_time(tib_feed_entries_total{feed=\"epss\"}[8h]) > 0)))) and on() (last_over_time(tib_exposure_known[8h]) == 1)",
+          "legendFormat": "CVEs with EPSS above 50%",
           "refId": "A"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "tib-vm" },
-          "expr": "quantile(0.9, (last_over_time(tib_cve_epss_score[8h]) and tlast_over_time(tib_cve_epss_score[8h]) >= scalar(tlast_over_time(tib_kev_total[8h]))))",
-          "legendFormat": "p90 EPSS",
-          "refId": "B"
         }
       ]
     },
