@@ -8,6 +8,7 @@ services:
   # Runs once and exits. The collector used to run as root, so an existing volume belongs to root.
   tib-data-owner:
     build: ./collector
+    pull_policy: build  # or a new version would start with the old image
     container_name: tib-data-owner
     <<: *hardening
     user: "0:0"
@@ -20,6 +21,7 @@ services:
 
   tib-collector:
     build: ./collector
+    pull_policy: build
     container_name: tib-collector
     restart: unless-stopped
     <<: *hardening

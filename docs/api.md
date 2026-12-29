@@ -16,8 +16,11 @@ To publish it on the host:
 
 ```bash
 echo "TIB_API_TOKEN=$(openssl rand -hex 32)" >> .env
-docker compose -f docker-compose.yml -f docker-compose.api.yml up -d
+echo "COMPOSE_FILE=docker-compose.yml:docker-compose.api.yml" >> .env
+make up
 ```
+
+With VIB connected as well, use one line with all three: `COMPOSE_FILE=docker-compose.yml:docker-compose.vib.yml:docker-compose.api.yml`.
 
 Compose refuses to start this way without a token. `API_PORT` changes the port. The API speaks plain HTTP, so the token is readable on the wire: use a TLS proxy for other machines.
 

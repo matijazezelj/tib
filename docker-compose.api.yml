@@ -1,5 +1,5 @@
-# Publishes TIB's API on the host, for clients that are not on TIB's Docker network:
-#   docker compose -f docker-compose.yml -f docker-compose.api.yml up -d
+# Publishes TIB's API on the host, for clients that are not on TIB's Docker network. In .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.api.yml
 # It needs TIB_API_TOKEN in .env, and binds to BIND_ADDR (127.0.0.1 by default). The API speaks plain
 # HTTP, so put a TLS proxy in front of it before other machines use it.
 services:

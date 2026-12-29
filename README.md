@@ -1,10 +1,12 @@
 # TIB — Threat Intelligence in a Box
 
-**One `docker compose up` to know which CVEs in your running containers are being actively exploited in the wild.**
+**Find out which of your CVEs are being exploited in the wild.**
 
-TIB syncs the [CISA KEV catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and [EPSS exploitation probability scores](https://www.first.org/epss/), cross-references them against your [VIB](https://github.com/matijazezelj/vib) vulnerability data, and surfaces the answer in Grafana: *"Out of 2,400 CVEs in my environment, 3 are on CISA KEV with active exploitation — fix those first."*
+TIB syncs the [CISA KEV catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and [EPSS exploitation probability scores](https://www.first.org/epss/), checks your CVEs against them, and shows the answer in Grafana: *"Out of 2,400 CVEs in my environment, 3 are on CISA KEV with active exploitation — fix those first."*
 
-No API keys required. No cloud accounts. Fully self-hosted.
+Your CVEs come from Trivy reports or plain lists that you drop in a folder, from [VIB](https://github.com/matijazezelj/vib), which scans your running containers, or from both. With neither, TIB still shows what is new in KEV and EPSS and answers questions about any CVE.
+
+No API keys required. No cloud accounts. Fully self-hosted. Your CVEs are not sent anywhere.
 
 Part of the [in-a-box-tools](https://in-a-box-tools.tech) ecosystem.
 
@@ -23,8 +25,8 @@ A second dashboard shows what is new in the feeds themselves. It needs no findin
 | **CISA KEV** | ~1,900 CVEs with confirmed exploitation in the wild — the authoritative "fix these now" list |
 | **EPSS** | Exploitation probability score (0–1) for every published CVE — prioritise your patching backlog |
 
-Cross-referenced against your VIB environment:
-- Which of your running CVEs are on KEV?
+Checked against your own CVEs:
+- Which of them are on KEV?
 - Which have the highest exploitation probability?
 - Which are linked to ransomware campaigns?
 
@@ -35,20 +37,28 @@ Cross-referenced against your VIB environment:
 ```bash
 git clone https://github.com/matijazezelj/tib.git
 cd tib
-cp .env.example .env
-# optional: point VIB_VICTORIAMETRICS_URL to your VIB instance
+cp .env.example .env    # then set GRAFANA_ADMIN_PASSWORD in it
 make up
 ```
 
-Open **http://localhost:3002** — login `admin` / your `GRAFANA_ADMIN_PASSWORD`.
+Open **http://localhost:3002** and log in as `admin` with that password. The first numbers appear after about a minute. Then [check your own files](#checking-your-own-files) or [connect VIB](#connecting-to-vib).
+
+### Upgrading
+
+```bash
+git pull
+make up
+```
+
+This rebuilds the collector and upgrades the database. Your data and settings stay. The [changelog](CHANGELOG.md) says what to look at first.
 
 ---
 
 ## Requirements
 
 - Docker + Docker Compose v2
-- Outbound internet access (to pull CISA KEV and EPSS feeds)
-- Optional: a running [VIB](https://github.com/matijazezelj/vib) instance for CVE cross-referencing
+- Outbound internet access to download the feeds, or an internal mirror of them
+- Optional: [Trivy](https://trivy.dev) for reports to import, or a running [VIB](https://github.com/matijazezelj/vib)
 
 ---
 
@@ -56,10 +66,11 @@ Open **http://localhost:3002** — login `admin` / your `GRAFANA_ADMIN_PASSWORD`
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `GRAFANA_ADMIN_PASSWORD` | `changeme` | Grafana admin password — set this before exposing Grafana |
+| `GRAFANA_ADMIN_PASSWORD` | — | **Required.** Used when Grafana starts for the first time. Later, change the password in Grafana |
 | `BIND_ADDR` | `127.0.0.1` | Interface the published ports bind to; `0.0.0.0` to expose on the LAN |
 | `GRAFANA_PORT` | `3002` | Host port for Grafana |
 | `VICTORIAMETRICS_PORT` | `8430` | Host port for VictoriaMetrics |
+| `VICTORIAMETRICS_RETENTION` | `90d` | How long the graphs go back |
 | `SYNC_INTERVAL_HOURS` | `6` | Feed sync frequency |
 | `KEV_INTERVAL_HOURS`, `EPSS_INTERVAL_HOURS` | `SYNC_INTERVAL_HOURS` | Refresh one feed on its own schedule |
 | `FEED_MAX_AGE_HOURS` | `48` | Call a feed stale when it has not been confirmed for this long |
@@ -69,35 +80,40 @@ Open **http://localhost:3002** — login `admin` / your `GRAFANA_ADMIN_PASSWORD`
 | `KEV_FEED_URL`, `EPSS_FEED_URL` | the public feeds | Fetch the feeds from an internal mirror instead |
 | `TIB_API_TOKEN` | — | Token for the [API](docs/api.md), at least 16 characters |
 | `API_PORT` | `8431` | Host port for the API, if you publish it |
-| `VIB_VICTORIAMETRICS_URL` | — | VIB's VictoriaMetrics URL for CVE correlation |
+| `VIB_VICTORIAMETRICS_URL` | — | Address of VIB's VictoriaMetrics, see [below](#connecting-to-vib) |
+| `COMPOSE_FILE` | `docker-compose.yml` | Extra parts to start with: `docker-compose.vib.yml` for VIB, `docker-compose.api.yml` to publish the API |
 | `GRAFANA_IMAGE` | pinned in `docker-compose.yml` | Full Grafana image reference (`grafana/grafana:<tag>`) |
 | `VICTORIAMETRICS_IMAGE` | pinned in `docker-compose.yml` | Full VictoriaMetrics image reference (`victoriametrics/victoria-metrics:<tag>`) |
 
-### Connecting to VIB
-
-If VIB is on the same Docker host:
-
-```env
-VIB_VICTORIAMETRICS_URL=http://host-ip:8429
-```
-
-Or put both stacks on a shared Docker network and use the container name:
-
-```env
-VIB_VICTORIAMETRICS_URL=http://vib-victoriametrics:8428
-```
-
 ---
+
+## Using TIB
 
 ### Checking your own files
 
-You do not need VIB. Put a list of CVE IDs or a Trivy JSON report in [`imports/`](imports/README.md), and TIB checks it against KEV and EPSS within a minute:
+Put a list of CVE IDs or a Trivy JSON report in [`imports/`](imports/README.md), and TIB checks it against KEV and EPSS within a minute:
 
 ```bash
 trivy image --format json --output imports/nginx.json nginx:1.25.1
 ```
 
 With VIB connected as well, the dashboard shows both together.
+
+### Connecting to VIB
+
+If VIB runs on the same Docker host, add this to `.env` and run `make up`:
+
+```env
+COMPOSE_FILE=docker-compose.yml:docker-compose.vib.yml
+```
+
+TIB then joins VIB's Docker network, so start VIB first. For a VIB on another machine, set its address instead. VIB listens on `127.0.0.1` only unless you set `BIND_ADDR` there, and its VictoriaMetrics has no password, so open it to trusted networks only:
+
+```env
+VIB_VICTORIAMETRICS_URL=http://vib-host:8429
+```
+
+VIB 0.2.0 or newer works best, see [When TIB cannot tell](#when-tib-cannot-tell).
 
 ### Looking up CVEs
 
@@ -129,7 +145,7 @@ Expect about 15 MB of disk per month of EPSS history. That was measured on Decem
 
 ### Backup and restore
 
-`make backup` writes one file to `backups/` while TIB keeps running. It holds the database, with the feeds and their history, and TIB's metrics for the graphs. The metrics name your images, so treat the file as private. Changes you made in Grafana itself are not in it.
+`make backup` writes one file to `backups/` while TIB keeps running. It holds the database, with the feeds and their history, and TIB's metrics for the graphs. The metrics name your images, so treat the file as private. Not in it are your `.env`, the files in `imports/` and changes you made in Grafana itself: copy those separately.
 
 To restore, also on another machine, start TIB and run `make restore FILE=...`. It replaces the database, adds the metrics to the ones already there, and then gets the current feeds. A damaged file is refused before anything changes. A backup from an older TIB works, one from a newer TIB does not.
 
@@ -141,7 +157,7 @@ The exception is `tib-data-owner`. It starts first, gives a data volume from an 
 
 ### When TIB cannot tell
 
-A failed check is not a clean result. TIB leaves out the `tib_kev_*` environment metrics, and the dashboard shows **Unknown** instead of 0, when:
+A failed check is not a clean result. TIB leaves out its totals (`tib_kev_distinct_cves`, `tib_kev_affected_images` and `tib_kev_matches_in_environment`), and the dashboard shows **Unknown** instead of 0, when:
 
 - there is nothing to check: VIB is not configured and the import folder is empty
 - VIB's VictoriaMetrics cannot be reached
@@ -159,8 +175,8 @@ An image that VIB failed to scan, or on a host that was offline, keeps the findi
 
 | Metric | Labels | Description |
 |--------|--------|-------------|
-| `tib_kev_distinct_cves` | — | Distinct KEV CVEs present in scanned images (a CVE on three images counts once). **This is the headline number.** |
-| `tib_kev_affected_images` | — | Distinct images containing at least one KEV-listed CVE |
+| `tib_kev_distinct_cves` | — | Distinct KEV CVEs among your findings (a CVE in three images counts once). **This is the headline number.** |
+| `tib_kev_affected_images` | — | Distinct images, or imported lists, containing at least one KEV-listed CVE |
 | `tib_kev_matches_in_environment` | — | Number of `tib_kev_match` rows (one per CVE x image x severity). Kept for compatibility; prefer the two above |
 | `tib_vib_cve_rows_correlated` | — | How many VIB CVE rows the last correlation read. `0` means VIB reported no findings |
 | `tib_kev_changes_7d` | `change` | KEV entries `added`, `removed` or with a changed `ransomware` flag in the last 7 days |
@@ -193,7 +209,7 @@ An image that VIB failed to scan, or on a host that was offline, keeps the findi
 ## Useful commands
 
 ```bash
-make up          # start the stack
+make up          # start the stack, or update it after a git pull
 make down        # stop
 make logs        # follow all container logs
 make refresh     # sync now. The dashboard follows about 30 seconds later
@@ -203,7 +219,7 @@ make backup      # save the database and metrics to backups/
 make restore FILE=backups/tib-....tar.gz
 make status      # how fresh the feeds are, and what was imported
 make build       # rebuild collector image
-make clean       # stop and delete all volumes
+make clean       # stop and delete all data
 make test        # unit tests
 make smoke       # end-to-end test in a throwaway stack (stop TIB first)
 ```
@@ -214,13 +230,18 @@ make smoke       # end-to-end test in a throwaway stack (stop TIB first)
 
 | Tool | What it does |
 |------|-------------|
-| [VIB](https://github.com/matijazezelj/vib) | Vulnerability in a Box — CVE scanning of running containers |
-| [SIB](https://github.com/matijazezelj/sib) | Security Intelligence in a Box — alert triage via LLM |
-| [AIB](https://github.com/matijazezelj/aib) | Asset Inventory in a Box — asset graph |
-| **TIB** | **Threat Intelligence in a Box** |
+| **TIB** | **Threat intelligence in a box** |
+| [VIB](https://github.com/matijazezelj/vib) | Vulnerabilities in a box: scans your running containers for CVEs |
+| [SIB](https://github.com/matijazezelj/sib) | SIEM in a box |
+| [NIB](https://github.com/matijazezelj/nib) | NIDS in a box |
+| [CIB](https://github.com/matijazezelj/cib) | Compliance in a box |
+| [IIB](https://github.com/matijazezelj/iib) | Identity in a box |
+| [PIB](https://github.com/matijazezelj/pib) | PKI in a box |
+| [AIB](https://github.com/matijazezelj/aib) | Infrastructure asset graph, impact analysis, drift and security audit |
+| [XIB](https://github.com/matijazezelj/xib) | Security in a box: runs VIB, TIB, CIB, IIB and PIB together |
 
 ---
 
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE). The feeds have their own terms: [LICENSING.md](LICENSING.md).
