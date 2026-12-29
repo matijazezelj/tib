@@ -30,6 +30,7 @@
   sync, and retries transient feed and ingest failures
 
 ### Fixed
+- The KEV table sorted severity by name, which put CRITICAL below HIGH. It now shows the most severe first.
 - A feed is checked in full before it replaces the current data, and replaced in one step. An empty KEV file used to count as a good sync.
 - Entries that CISA removed from KEV stayed in TIB forever
 - `docker compose stop` waited 10 seconds and then killed the collector. It now stops at once, also in the middle of a sync.
