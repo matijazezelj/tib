@@ -8,8 +8,10 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import sqlite3
 import threading
+import urllib.parse
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 import feeds
+import history
 
 logger = logging.getLogger("tib")
 
@@ -24,6 +27,7 @@ SCHEMA_VERSION = 1
 MAX_CVES = 10_000
 MAX_BODY = 1024 * 1024
 MAX_REQUESTS = 16
+MAX_DAYS = 3650
 FEEDS = {"kev": feeds.KEV, "epss": feeds.EPSS}
 
 
@@ -72,6 +76,7 @@ class Lookup:
                 "last_success": row["last_synced"] if available else None,
                 "last_attempt": row["last_attempt"] if row else None,
                 "last_error": row["last_error"] if row else None,
+                "history_since": row["history_since"] if available else None,
             }
         return digest.hexdigest()[:16], result
 
@@ -83,6 +88,15 @@ class Lookup:
         with closing(self._connect()) as conn:
             return self._envelope(conn)
 
+    def changes(self, days: int) -> dict:
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        with closing(self._connect()) as conn:
+            return self._envelope(conn) | {
+                "since": since.isoformat(timespec="seconds"),
+                "kev": history.kev_changes(conn, since),
+                "epss": history.biggest_rises(conn, since),
+            }
+
     def enrich(self, cves: list[str]) -> dict:
         with closing(self._connect()) as conn:
             answer = self._envelope(conn)
@@ -92,19 +106,30 @@ class Lookup:
                 rows = conn.execute(f"SELECT * FROM {feed.table} WHERE cve_id IN (SELECT value FROM json_each(?))",
                                     (wanted,))
                 found[key] = {row["cve_id"]: row for row in rows}
+            epss = conn.execute("SELECT source_published, last_synced, history_since FROM feed_meta WHERE feed = ?",
+                                (feeds.EPSS.name,)).fetchone()
+            past = history.earlier_scores(conn, wanted, epss) if epss else {}
+            removed = history.kev_removals(conn, wanted)
         # None, not False, when the feed cannot tell: "not listed" has to mean just that.
         absent = {key: False if state["complete"] else None for key, state in answer["feeds"].items()}
         answer["results"] = {
-            cve: {"kev": _kev(found["kev"].get(cve), absent["kev"]),
-                  "epss": _epss(found["epss"].get(cve), absent["epss"])}
+            cve: {"kev": _kev(found["kev"].get(cve), absent["kev"], removed.get(cve)),
+                  "epss": _epss(found["epss"].get(cve), absent["epss"], past)}
             for cve in sorted(set(cves))
         }
         return answer
 
 
-def _kev(row: Optional[sqlite3.Row], absent: Optional[bool]) -> dict:
+def parse_days(query: str) -> int:
+    values = urllib.parse.parse_qs(query, keep_blank_values=True).get("days", ["7"])
+    if len(values) != 1 or not re.fullmatch("[0-9]{1,4}", values[0]) or not 1 <= int(values[0]) <= MAX_DAYS:
+        raise BadRequest(400, f"days must be a number from 1 to {MAX_DAYS}")
+    return int(values[0])
+
+
+def _kev(row: Optional[sqlite3.Row], absent: Optional[bool], removed: Optional[str]) -> dict:
     if row is None:
-        return {"listed": absent}
+        return {"listed": absent, "removed": removed}
     return {
         "listed": True,
         "vendor": row["vendor_project"] or None,
@@ -121,10 +146,13 @@ def _kev(row: Optional[sqlite3.Row], absent: Optional[bool]) -> dict:
     }
 
 
-def _epss(row: Optional[sqlite3.Row], absent: Optional[bool]) -> dict:
+def _epss(row: Optional[sqlite3.Row], absent: Optional[bool], past: dict) -> dict:
     if row is None:
-        return {"scored": absent, "score": None, "percentile": None}
-    return {"scored": True, "score": row["score"], "percentile": row["percentile"]}
+        return {"scored": absent, "score": None, "percentile": None, "earlier": None}
+    # A score that did not change since then is not in the history: it is the current one.
+    earlier = {window: scores.get(row["cve_id"], row["score"]) if scores is not None else None
+               for window, scores in past.items()}
+    return {"scored": True, "score": row["score"], "percentile": row["percentile"], "earlier": earlier}
 
 
 def parse_batch(body: bytes) -> tuple[list[str], list[str]]:
@@ -163,7 +191,8 @@ class Handler(BaseHTTPRequestHandler):
         logger.debug("API %s", format % args)
 
     def do_GET(self):
-        self._answer({"/healthz": self._healthz, "/readyz": self._readyz, "/api/v1/status": self._status})
+        self._answer({"/healthz": self._healthz, "/readyz": self._readyz, "/api/v1/status": self._status,
+                      "/api/v1/changes": self._changes})
 
     def do_POST(self):
         self._unread = self._body_size()
@@ -238,6 +267,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _status(self):
         return 200, self.lookup.status()
+
+    def _changes(self):
+        return 200, self.lookup.changes(parse_days(self.path.partition("?")[2]))
 
     def _cve(self):
         cve = feeds.normalise_cve(self.path.split("?", 1)[0].rsplit("/", 1)[1])

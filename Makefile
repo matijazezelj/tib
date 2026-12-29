@@ -1,4 +1,4 @@
-.PHONY: up down restart logs build clean sync-now refresh lookup status test smoke
+.PHONY: up down restart logs build clean sync-now refresh lookup status changes test smoke
 
 up:
 	docker compose up -d
@@ -25,6 +25,10 @@ lookup:
 # How fresh the feeds are, and what was read from the import folder
 status:
 	@docker exec tib-collector python /app/cli.py status
+
+# New in KEV and the biggest EPSS rises: make changes, or make changes DAYS=30
+changes:
+	@docker exec tib-collector python /app/cli.py changes $(DAYS)
 
 clean:
 	docker compose down -v --rmi local

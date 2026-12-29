@@ -34,8 +34,25 @@ def _feed_digest(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE feed_meta SET etag = NULL, last_modified = NULL")
 
 
+def _history(conn: sqlite3.Connection) -> None:
+    # What changed in KEV, kept for good: about 250 rows a year.
+    conn.execute("""CREATE TABLE kev_history (
+        id INTEGER PRIMARY KEY, cve_id TEXT NOT NULL, at INTEGER NOT NULL, change TEXT NOT NULL,
+        old TEXT, new TEXT, name TEXT)""")
+    conn.execute("CREATE INDEX kev_history_cve ON kev_history (cve_id)")
+    # A score that was replaced, and when. This needs no copy of all current scores to start from:
+    # the score at some moment is the row with the first "until" after it, or else the current score.
+    # A NULL score means that the CVE had none.
+    conn.execute("""CREATE TABLE epss_history (
+        cve_id TEXT NOT NULL, until INTEGER NOT NULL, score REAL,
+        PRIMARY KEY (cve_id, until)) WITHOUT ROWID""")
+    conn.execute("ALTER TABLE feed_meta ADD COLUMN history_since TEXT")
+    # The current data is the starting point. Without a digest it is about to be replaced unseen.
+    conn.execute("UPDATE feed_meta SET history_since = source_published WHERE digest IS NOT NULL")
+
+
 # Append only: a database records how many of these it has been through.
-MIGRATIONS = (_baseline, _feed_state, _feed_digest)
+MIGRATIONS = (_baseline, _feed_state, _feed_digest, _history)
 
 
 def open_db(path: Path) -> sqlite3.Connection:

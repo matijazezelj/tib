@@ -23,6 +23,8 @@ from typing import Callable, Iterator, Optional
 
 import requests
 
+import history
+
 logger = logging.getLogger("tib")
 
 ATTEMPTS = 4
@@ -288,7 +290,7 @@ def _check(parsed: Parsed, staged: int, state: Optional[sqlite3.Row], max_shrink
 
 
 def _publish(conn: sqlite3.Connection, feed: Feed, parsed: Parsed, got: Download, url: str,
-             state: Optional[sqlite3.Row], max_shrink: float, now: datetime) -> int:
+             state: Optional[sqlite3.Row], max_shrink: float, history_days: float, now: datetime) -> int:
     """Check a download and make it the current data. Caller holds the transaction."""
     columns = ", ".join(feed.columns)
     stage = f"temp.new_{feed.table}"
@@ -299,6 +301,9 @@ def _publish(conn: sqlite3.Connection, feed: Feed, parsed: Parsed, got: Download
     conn.executemany(f"INSERT OR IGNORE INTO {stage} VALUES ({', '.join('?' * len(feed.columns))})", parsed.rows)
     staged = conn.execute(f"SELECT COUNT(*) FROM {stage}").fetchone()[0]
     _check(parsed, staged, state, max_shrink, now)
+
+    known = state["history_since"] if state and state["entry_count"] else None
+    history_since = history.record(conn, feed.table, stage, known, parsed.published or now, now, history_days)
 
     conn.execute(f"DELETE FROM {feed.table} WHERE cve_id NOT IN (SELECT cve_id FROM {stage})")
     # Only touch rows that changed: most of the 435,000 EPSS rows are the same from day to day.
@@ -313,16 +318,17 @@ def _publish(conn: sqlite3.Connection, feed: Feed, parsed: Parsed, got: Download
     # for data that was never stored, and every later request would say "not modified".
     conn.execute(
         "UPDATE feed_meta SET entry_count = ?, url = ?, etag = ?, last_modified = ?, source_version = ?, "
-        "source_published = ?, rejected = ?, duplicates = ?, digest = ? WHERE feed = ?",
+        "source_published = ?, rejected = ?, duplicates = ?, digest = ?, history_since = ? WHERE feed = ?",
         (staged, url, got.etag, got.last_modified, parsed.version,
          parsed.published.astimezone(timezone.utc).isoformat() if parsed.published else None,
          parsed.rejected, parsed.total - parsed.rejected - staged,
-         hashlib.sha256(got.body).hexdigest(), feed.name))
+         hashlib.sha256(got.body).hexdigest(), history_since, feed.name))
     return staged
 
 
 def refresh(conn: sqlite3.Connection, session: requests.Session, feed: Feed, url: str,
-            stop: threading.Event, max_shrink: float = 0.1, now: Optional[datetime] = None) -> bool:
+            stop: threading.Event, max_shrink: float = 0.1, history_days: float = 90,
+            now: Optional[datetime] = None) -> bool:
     """Bring one feed up to date. Never raises for a bad feed: returns whether it is known good."""
     now = now or datetime.now(timezone.utc)
     started = time.monotonic()
@@ -334,7 +340,7 @@ def refresh(conn: sqlite3.Connection, session: requests.Session, feed: Feed, url
         parsed = feed.parse(got.body) if got else None
         conn.execute("BEGIN IMMEDIATE")
         if parsed:
-            staged = _publish(conn, feed, parsed, got, url, state, max_shrink, now)
+            staged = _publish(conn, feed, parsed, got, url, state, max_shrink, history_days, now)
         conn.execute(
             "UPDATE feed_meta SET last_synced = ?, last_attempt = ?, last_error = NULL, duration = ?, "
             "successes = successes + 1 WHERE feed = ?",

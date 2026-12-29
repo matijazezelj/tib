@@ -19,6 +19,7 @@ services:
       - EPSS_INTERVAL_HOURS=${EPSS_INTERVAL_HOURS:-}
       - FEED_MAX_AGE_HOURS=${FEED_MAX_AGE_HOURS:-}
       - FEED_MAX_SHRINK_PERCENT=${FEED_MAX_SHRINK_PERCENT:-}
+      - EPSS_HISTORY_DAYS=${EPSS_HISTORY_DAYS:-}
       - TIB_API_TOKEN=${TIB_API_TOKEN:-}
     # The API, on TIB's own network only. docker-compose.api.yml publishes it on the host.
     expose:

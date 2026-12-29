@@ -23,6 +23,7 @@ from urllib3.util.retry import Retry
 
 import api
 import feeds
+import history
 import imports
 import storage
 
@@ -60,6 +61,7 @@ def _number(name: str, default: float) -> float:
 SYNC_INTERVAL_HOURS = _number("SYNC_INTERVAL_HOURS", 6)
 FEED_MAX_AGE = timedelta(hours=_number("FEED_MAX_AGE_HOURS", 48))
 FEED_MAX_SHRINK = _number("FEED_MAX_SHRINK_PERCENT", 10) / 100
+EPSS_HISTORY_DAYS = _number("EPSS_HISTORY_DAYS", 90)
 
 CISA_KEV_URL = (
     os.environ.get("KEV_FEED_URL")
@@ -222,6 +224,10 @@ def push_metrics(conn: sqlite3.Connection, vib: VibData, reports: Sequence[impor
     kev_total = conn.execute("SELECT COUNT(*) FROM kev").fetchone()[0]
     lines.append(f"tib_kev_total {kev_total} {ts}")
 
+    since = datetime.now(timezone.utc) - timedelta(days=7)
+    for change, count in history.count_kev_changes(conn, since).items():
+        lines.append(f'tib_kev_changes_7d{{change="{change}"}} {count} {ts}')
+
     # 1 when VIB's findings are known, 0 when they are not, absent when VIB is not configured.
     if VIB_VICTORIAMETRICS_URL:
         lines.append(f"tib_vib_up {0 if vib.cves is None else 1} {ts}")
@@ -321,7 +327,7 @@ def _push_lines(lines: list[str]) -> None:
 def run_sync(conn: sqlite3.Connection, due: list[feeds.Feed]) -> None:
     logger.info("─── TIB sync starting ───")
     for feed in due:
-        feeds.refresh(conn, FEED_SESSION, feed, FEEDS[feed][0], _shutdown, FEED_MAX_SHRINK)
+        feeds.refresh(conn, FEED_SESSION, feed, FEEDS[feed][0], _shutdown, FEED_MAX_SHRINK, EPSS_HISTORY_DAYS)
         if _shutdown.is_set():
             return
 

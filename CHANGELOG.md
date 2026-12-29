@@ -8,6 +8,8 @@
 - `KEV_FEED_URL` and `EPSS_FEED_URL`, to fetch the feeds from an internal mirror
 - `make smoke`: an end-to-end test with real containers and made-up feeds, which also runs in CI
 
+- History of what changes in KEV and in EPSS scores, from the day TIB starts: `make changes`, `/api/v1/changes`, and earlier scores in `make lookup`
+  and the API. `EPSS_HISTORY_DAYS` sets how long EPSS scores are kept, 90 days by default
 - Import folder: drop a list of CVE IDs or a Trivy JSON report in `imports/` to check it against KEV and EPSS, with or without VIB
 - `make lookup CVE=...`, `make status` and `make refresh`
 - Read-only API to look up what KEV and EPSS say about one CVE or a batch, and how fresh that is ([docs/api.md](docs/api.md)). It is not
