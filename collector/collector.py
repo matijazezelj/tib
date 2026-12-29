@@ -297,7 +297,7 @@ def push_metrics(conn: sqlite3.Connection, vib: VibData, reports: Sequence[impor
     logger.info(
         "Metrics pushed — KEV: %d match rows, %d distinct CVEs, %d affected images (from %d findings)%s",
         kev_matches, len(kev_cves), len(kev_images), len(affected),
-        "" if known else " — totals not reported, not every source is known",
+        "" if known else " — totals not reported: " + ("a source could not be read" if sources else "nothing to check"),
     )
 
 
