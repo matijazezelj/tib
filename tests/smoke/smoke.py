@@ -162,7 +162,7 @@ def expect_cves(title, expected):
 UNKNOWN = -1  # what the tiles map to "Unknown"
 HEADLINE = "Your Known-exploited CVEs"
 HIGH_EPSS = "EPSS Above 50%"
-KEV_TABLE = "KEV Matches — Active Exploitation in Your Environment"
+KEV_TABLE = "Exposure to Known Exploited Vulnerabilities"
 EPSS_TABLE = "Top CVEs by EPSS Score"
 
 
@@ -359,6 +359,9 @@ def check_imports(stack):
     expect_value(HEADLINE, 2)
     expect_value(HIGH_EPSS, 3)
     expect_cves(KEV_TABLE, [("CVE-2099-0001", "app:2"), ("CVE-2099-0001", "shop:1"), ("CVE-2099-0002", "todo.txt")])
+
+    expect("fixes", {r["metric"]["image"]: r["metric"]["fix_available"] for r in panel(KEV_TABLE)},
+           {"app:2": "Yes", "shop:1": "No", "todo.txt": "Unknown"})
 
     print("== One of the files is damaged", flush=True)
     (folder / "shop.json").write_text("{")

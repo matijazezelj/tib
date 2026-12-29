@@ -2,7 +2,7 @@
 
 **Find out which of your CVEs are being exploited in the wild.**
 
-TIB syncs the [CISA KEV catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and [EPSS exploitation probability scores](https://www.first.org/epss/), checks your CVEs against them, and shows the answer in Grafana: *"Out of 2,400 CVEs in my environment, 3 are on CISA KEV with active exploitation — fix those first."*
+TIB syncs the [CISA KEV catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and [EPSS exploitation probability scores](https://www.first.org/epss/), checks your CVEs against them, and shows the answer in Grafana: *"Out of 2,400 CVEs in my environment, 3 are known to be exploited in the wild — fix those first."*
 
 Your CVEs come from Trivy reports or plain lists that you drop in a folder, from [VIB](https://github.com/matijazezelj/vib), which scans your running containers, or from both. With neither, TIB still shows what is new in KEV and EPSS and answers questions about any CVE.
 
@@ -29,6 +29,7 @@ Checked against your own CVEs:
 - Which of them are on KEV?
 - Which have the highest exploitation probability?
 - Which are linked to ransomware campaigns?
+- Is there a fix?
 
 ---
 
@@ -191,7 +192,7 @@ An image that VIB failed to scan, or on a host that was offline, keeps the findi
 | `tib_import_oldest_file_timestamp_seconds` | — | When the oldest imported file was last written |
 | `tib_vib_up` | — | 1 when VIB's findings could be read, 0 when they could not. Absent when VIB is not configured |
 | `tib_vib_last_scan_timestamp` | — | When VIB's last completed scan started (Unix seconds) |
-| `tib_kev_match` | `cve_id`, `image`, `severity`, `vendor`, `product`, `due_date`, `ransomware` | 1 per active KEV match |
+| `tib_kev_match` | `cve_id`, `image`, `severity`, `fix_available`, `vendor`, `product`, `due_date`, `ransomware` | 1 per finding that is on KEV. `fix_available` is `Yes`, `No`, `Partly` (only some of the packages) or `Unknown` |
 | `tib_cve_epss_score` | `cve_id`, `image`, `severity` | EPSS exploitation probability (0–1) |
 | `tib_cve_epss_percentile` | `cve_id`, `image` | EPSS percentile rank |
 | `tib_kev_total` | — | Total CVEs in CISA KEV catalog |

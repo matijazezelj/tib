@@ -37,7 +37,7 @@ class TestCatalog(test_feeds.FeedCase):
     def test_epss_ranges(self):
         rows = [f"CVE-2099-{i:04},{score},0.5" for i, score in
                 enumerate(("0", "0.00999", "0.01", "0.1", "0.49999", "0.5", "0.9", "1"), 1)]
-        self.assertTrue(self.refresh(epss(rows, date=NOW.isoformat()), feed=feeds.EPSS))
+        self.assertTrue(self.refresh(epss(rows, date=NOW.isoformat()), feed=feeds.EPSS, now=NOW))
         self.assertEqual([(m["score"], n) for m, n in self.metrics("tib_epss_cves")],
                          [("0-1%", 2), ("1-10%", 1), ("10-50%", 2), ("50-90%", 1), ("90-100%", 2)])
         self.assertEqual(self.metrics("tib_epss_rise_7d_score"), [])

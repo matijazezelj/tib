@@ -56,6 +56,15 @@ class TestRead(ImportCase):
         self.assertEqual(sorted(report.findings), [("CVE-2099-0001", "nginx:1", "HIGH"), ("CVE-2099-0002", "nginx:1", "UNKNOWN")])
         self.assertEqual(report.skipped, 1)
 
+    def test_which_findings_have_a_fix(self):
+        rows = [{"VulnerabilityID": f"CVE-2099-000{i}", "Severity": "HIGH"} | ({"FixedVersion": fix} if fix is not None else {})
+                for i, fix in ((1, "1.2"), (2, None), (3, ""), (4, "1.2"), (4, None))]
+        report = self.read_one("a.json", trivy(Results=[{"Class": "os-pkgs", "Vulnerabilities": rows}]))
+        self.assertEqual({cve[-1] for cve, _, _ in report.fixable}, {"1", "4"})
+        self.assertEqual({cve[-1] for cve, _, _ in report.unfixable}, {"2", "3", "4"})
+        report = self.read_one("a.txt", "CVE-2099-0001")
+        self.assertEqual((report.fixable, report.unfixable), (frozenset(), frozenset()))
+
     def test_a_trivy_report_without_findings_is_clean(self):
         report = self.read_one("a.json", trivy())
         self.assertEqual((report.findings, report.error), (frozenset(), None))
