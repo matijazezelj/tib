@@ -317,13 +317,20 @@ def check_imports(stack):
     print("== Without VIB: files in the import folder", flush=True)
     # The service itself has to notice the files, and it has no VIB configured.
     folder = stack.feeds / "imports"
-    trivy = {"SchemaVersion": 2, "ArtifactName": "shop:1", "Results": [{"Vulnerabilities": [
+    trivy = {"SchemaVersion": 2, "ArtifactName": "shop:1", "Results": [{"Class": "os-pkgs", "Vulnerabilities": [
         {"VulnerabilityID": "CVE-2099-0001", "Severity": "CRITICAL"}, {"VulnerabilityID": "GHSA-x", "Severity": "LOW"}]}]}
     (folder / "shop.json").write_text(json.dumps(trivy))
     (folder / "todo.txt").write_text("# from the audit\nCVE-2099-0002, mail server\n")
     expect_value(HEADLINE, 2, seconds=90)
     expect_value(HIGH_EPSS, 2)
     expect_cves(KEV_TABLE, [("CVE-2099-0001", "shop:1"), ("CVE-2099-0002", "todo.txt")])
+
+    print("== VIB and the import folder together", flush=True)
+    vib_scan(APP2, clean=["app:1"], age=5)
+    stack.sync()
+    expect_value(HEADLINE, 2)
+    expect_value(HIGH_EPSS, 3)
+    expect_cves(KEV_TABLE, [("CVE-2099-0001", "app:2"), ("CVE-2099-0001", "shop:1"), ("CVE-2099-0002", "todo.txt")])
 
     print("== One of the files is damaged", flush=True)
     (folder / "shop.json").write_text("{")

@@ -19,7 +19,7 @@ import test_feeds  # noqa: E402
 
 def trivy(*vulnerabilities, **extra):
     return json.dumps({"SchemaVersion": 2, "ArtifactName": "nginx:1", "Results": [
-        {"Target": "os"}, {"Target": "lib", "Vulnerabilities": [
+        {"Target": "os", "Class": "os-pkgs"}, {"Target": "lib", "Class": "lang-pkgs", "Vulnerabilities": [
             {"VulnerabilityID": v, "Severity": s, "PkgName": "p"} for v, s in vulnerabilities]}]} | extra)
 
 
@@ -69,7 +69,8 @@ class TestRead(ImportCase):
             ("a.json", '{"bomFormat": "CycloneDX"}', "not a Trivy"),
             ("a.json", trivy(Results=["x"]), "not a Trivy"),
             ("a.json", trivy(Results=[{"Vulnerabilities": [{}]}]), "not a Trivy"),
-            ("a.json", trivy(Results=None), "checked nothing"),
+            ("a.json", trivy(Results=None), "no packages"),
+            ("a.json", trivy(Results=[{"Class": "secret", "Secrets": [{}]}]), "no packages"),
             ("a.sarif", "{}", "not a .txt"),
         ):
             with self.subTest(name=name, content=content[:30]):
@@ -93,6 +94,7 @@ class TestRead(ImportCase):
             self.write(name, "x")
         (self.folder / "old").mkdir()
         self.assertEqual(imports.read(self.folder), [])
+        self.assertEqual(imports.subfolders(self.folder), ["old"])
         self.assertEqual(imports.read(self.folder / "missing"), [])
 
     def test_a_broken_link_is_reported(self):
@@ -129,7 +131,10 @@ class TestCli(test_feeds.FeedCase):
 
     def test_status(self):
         code, out = self.run_cli(cli.status, [imports.Report("a.txt", frozenset({("CVE-1", "a", "LOW")}), 2),
-                                              imports.Report("b.json", error="not valid JSON")])
+                                              imports.Report("b.json", error="not valid JSON"),
+                                              imports.Report("c.json")], ["old"])
+        self.assertIn("c.json: no CVEs. Was it", out)
+        self.assertIn("old/: not read", out)
         self.assertIn("a.txt: 1 CVEs (2 entries", out)
         self.assertIn("b.json: NOT USED: not valid JSON", out)
 

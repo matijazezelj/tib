@@ -41,6 +41,15 @@ def _files(folder: Path) -> list[os.DirEntry]:
         return []
 
 
+def subfolders(folder: Path) -> list[str]:
+    """Folders in the import folder. They are not read, which their owner may not expect."""
+    try:
+        with os.scandir(folder) as entries:
+            return sorted(e.name for e in entries if not e.name.startswith(".") and e.is_dir())
+    except OSError:
+        return []
+
+
 def signature(folder: Path) -> Optional[tuple]:
     """Changes when a file is added, removed or written to."""
     try:
@@ -112,9 +121,13 @@ def _parse_trivy(name: str, text: str) -> tuple[set, int]:
     if not isinstance(report, dict) or "SchemaVersion" not in report or not report.get("ArtifactName"):
         raise ImportFailed("not a Trivy JSON report")
     # Trivy leaves Results out when it found nothing it could check.
-    results = report.get("Results")
-    if not isinstance(results, list) or not results:
-        raise ImportFailed("Trivy checked nothing in this report")
+    results = report.get("Results") or []
+    if not isinstance(results, list) or not all(isinstance(r, dict) for r in results):
+        raise ImportFailed("not a Trivy JSON report")
+    # Secrets and misconfigurations have results too, but say nothing about CVEs. A report with packages
+    # and no vulnerabilities is taken as clean: Trivy does not record that it was not asked to look.
+    if not any(r.get("Class") in ("os-pkgs", "lang-pkgs") or r.get("Vulnerabilities") for r in results):
+        raise ImportFailed("no packages were checked for vulnerabilities in this report")
     asset = str(report["ArtifactName"])
     findings, skipped = set(), 0
     try:

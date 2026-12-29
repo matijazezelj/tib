@@ -2,6 +2,7 @@
 
 import sys
 from datetime import datetime, timezone
+from typing import Sequence
 
 import api
 import collector
@@ -61,17 +62,21 @@ def lookup(source: api.Lookup, names: list[str]) -> int:
     return 0
 
 
-def status(source: api.Lookup, reports: list[imports.Report]) -> int:
+def status(source: api.Lookup, reports: list[imports.Report], folders: Sequence[str] = ()) -> int:
     print("Feeds")
     print("\n".join("  " + line for line in _feed_lines(source.status()["feeds"])))
     print("\nImport folder")
     for report in reports:
         cves = len({cve for cve, _, _ in report.findings})
         detail = f"NOT USED: {report.error}" if report.error else f"{cves} CVEs"
+        if not report.error and not report.findings:
+            detail = "no CVEs. Was it a vulnerability scan, without a severity filter?"
         if report.skipped:
             detail += f" ({report.skipped} entries without a CVE ID left out)"
         print(_clean(f"  {report.file}: {detail}"))
-    if not reports:
+    for name in folders:
+        print(_clean(f"  {name}/: not read, only files directly in the import folder are"))
+    if not reports and not folders:
         print("  empty")
     print(f"\nVIB\n  {'configured' if collector.VIB_VICTORIAMETRICS_URL else 'not configured'}")
     return 0
@@ -82,7 +87,7 @@ def main(args: list[str]) -> int:
     if args[:1] == ["lookup"]:
         return lookup(source, args[1:])
     if args == ["status"]:
-        return status(source, imports.read(collector.IMPORT_DIR))
+        return status(source, imports.read(collector.IMPORT_DIR), imports.subfolders(collector.IMPORT_DIR))
     print("Usage: cli.py lookup CVE... | cli.py status", file=sys.stderr)
     return 2
 
