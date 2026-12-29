@@ -7,6 +7,9 @@
 
 ### Changed
 - The KEV table is now called "Exposure to Known Exploited Vulnerabilities". The old title read as if TIB had detected exploitation in your environment
+- A graph of how many of your CVEs have an EPSS score above 50% replaces the one with the highest score and the 90th percentile, which hardly ever moved
+- "EPSS Above 50%" counts each CVE once, like the KEV tile. It used to count a CVE once per image
+- The graphs show a gap for a time when TIB could not tell
 
 ### Fixed
 - "Last Sync" and "Total KEV Catalog" said "No data" for a while after a fresh start, with the default range of 7 days
