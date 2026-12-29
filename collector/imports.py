@@ -73,6 +73,8 @@ def read(folder: Path) -> list[Report]:
                 raise ImportFailed(f"more than {MAX_FINDINGS} findings in the import folder")
         except ImportFailed as e:
             report = Report(entry.name, error=str(e))
+        except PermissionError:
+            report = Report(entry.name, error="no permission to read it, try: chmod a+r")
         except OSError as e:
             report = Report(entry.name, error=f"cannot read it: {type(e).__name__}")
         left -= len(report.findings)

@@ -1,4 +1,4 @@
-.PHONY: up down restart logs build clean sync-now refresh lookup status changes test smoke
+.PHONY: up down restart logs build clean sync-now refresh lookup status changes backup restore test smoke
 
 up:
 	docker compose up -d
@@ -29,6 +29,17 @@ status:
 # New in KEV and the biggest EPSS rises: make changes, or make changes DAYS=30
 changes:
 	@docker exec tib-collector python /app/cli.py changes $(DAYS)
+
+# The database (feeds and history) and TIB's metrics. Works while TIB runs.
+backup:
+	@mkdir -p backups && umask 077 && file=backups/tib-$$(date +%Y%m%d-%H%M%S).tar.gz && \
+	  if docker exec tib-collector python /app/cli.py backup > $$file.part; \
+	  then mv $$file.part $$file && echo "Saved $$file"; else rm -f $$file.part; exit 1; fi
+
+# make restore FILE=backups/tib-....tar.gz   Replaces the database, and adds the metrics to what is there.
+restore:
+	@test -f "$(FILE)" || { echo "Usage: make restore FILE=backups/tib-....tar.gz"; exit 2; }
+	@docker exec -i tib-collector python /app/cli.py restore < "$(FILE)"
 
 clean:
 	docker compose down -v --rmi local

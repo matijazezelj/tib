@@ -356,6 +356,60 @@ def cli(*args):
                           check=True, capture_output=True, text=True).stdout
 
 
+def check_lockdown(stack):
+    print("== The containers are locked down", flush=True)
+    for name in ("tib-collector", "tib-victoriametrics", "tib-grafana"):
+        host = json.loads(subprocess.run(["docker", "inspect", name], check=True, capture_output=True).stdout)[0]["HostConfig"]
+        expect(name, (host["ReadonlyRootfs"], host["CapDrop"], host["CapAdd"], host["SecurityOpt"]),
+               (True, ["ALL"], None, ["no-new-privileges:true"]))
+    expect("the collector's user", subprocess.run(["docker", "exec", "tib-collector", "id", "-u"], check=True,
+                                                  capture_output=True, text=True).stdout.strip(), "10001")
+
+
+def check_backup(stack):
+    print("== Backup, new volumes, restore", flush=True)
+    before = ask("/api/v1/changes?days=3650")[1]
+
+    def samples():
+        lines = http(f"{VM}/api/v1/export?match[]=tib_kev_total").splitlines()
+        return {t: v for line in map(json.loads, lines) for t, v in zip(line["timestamps"], line["values"])}
+    history = samples()
+    if not history:
+        raise Failed("no metrics to back up")
+    saved = subprocess.run(["docker", "exec", "tib-collector", "python", "/app/cli.py", "backup"],
+                           check=True, capture_output=True).stdout
+    stack.compose("down", "-v", capture_output=True)
+    # What a volume from a TIB that ran as root looks like, plus what a killed backup leaves behind.
+    stack.compose("run", "--rm", "--no-deps", "-T", "tib-data-owner", "sh", "-ec",
+                  "chown 0:0 /data; touch /data/old; mkdir -m 700 /data/.backup-killed; "
+                  "chown 10001:10001 /data/.backup-killed", capture_output=True)
+    stack.compose("up", "-d", capture_output=True)
+    eventually("VictoriaMetrics", lambda: http(f"{VM}/health"))
+    eventually("API", lambda: http(f"{API}/healthz"))
+    eventually("Grafana", lambda: http(f"{GRAFANA}/api/health"), 120)
+    owners = subprocess.run(["docker", "exec", "tib-collector", "find", "/data", "!", "-user", "10001"],
+                            check=True, capture_output=True, text=True).stdout
+    expect("files that still belong to root", owners, "")
+
+    def restore(content):
+        done = subprocess.run(["docker", "exec", "-i", "tib-collector", "python", "/app/cli.py", "restore"],
+                              input=content, capture_output=True)
+        print(f"   {(done.stdout + done.stderr).decode().strip()}", flush=True)
+        return done.returncode
+    expect("restoring half a backup", restore(saved[:len(saved) // 2]), 1)
+    expect("readiness", ask("/readyz")[0], 503)
+    expect("restoring the backup", restore(saved), 0)
+    after = ask("/api/v1/changes?days=3650")[1]
+    for key in ("snapshot_id", "kev", "epss"):
+        expect(key, after[key], before[key])
+    expect_value("Total KEV Catalog", 4)
+
+    def metrics_are_back():
+        now = samples()
+        expect("restored metrics", {t: now.get(t) for t in history}, history)
+    eventually("metrics", metrics_are_back)
+
+
 def check_service(stack):
     print("== The long-running collector stays up", flush=True)
     state = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}} {{.RestartCount}}", "tib-collector"],
@@ -389,7 +443,8 @@ def main():
         eventually("VictoriaMetrics", lambda: http(f"{VM}/health"))
         eventually("Grafana", lambda: http(f"{GRAFANA}/api/health"), 120)
         for check in (check_api_before_first_sync, check_no_scan_yet, check_api, check_matches, check_broken_feed, check_new_kev_entry,
-                      check_unreachable, check_failed_image, check_no_images, check_clean, check_imports):
+                      check_unreachable, check_failed_image, check_no_images, check_clean, check_imports,
+                      check_lockdown, check_backup):
             check(stack)
         check_service(stack)
     except (Failed, subprocess.CalledProcessError) as e:

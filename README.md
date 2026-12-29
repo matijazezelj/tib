@@ -123,6 +123,18 @@ TIB remembers what changes from the day you start it: entries added to and remov
 
 Expect about 15 MB of disk per month of EPSS history. That was measured on December 2026, when most scores were recalculated on one day.
 
+### Backup and restore
+
+`make backup` writes one file to `backups/` while TIB keeps running. It holds the database, with the feeds and their history, and TIB's metrics for the graphs. The metrics name your images, so treat the file as private. Changes you made in Grafana itself are not in it.
+
+To restore, also on another machine, start TIB and run `make restore FILE=...`. It replaces the database, and adds the metrics to the ones already there. A damaged file is refused before anything changes. A backup from an older TIB works, one from a newer TIB does not.
+
+### How the containers are locked down
+
+The collector runs as user 10001, not as root. All containers have a read-only file system, no Linux capabilities and cannot gain privileges. Only their data volumes and a small in-memory `/tmp` are writable.
+
+The exception is `tib-data-owner`. It starts first, gives a data volume from an older TIB to user 10001, and exits. It has no network, and `CHOWN` is its only capability. VictoriaMetrics still runs as root inside its container, as its image does by default, but with the same limits.
+
 ### When TIB cannot tell
 
 A failed check is not a clean result. TIB leaves out the `tib_kev_*` environment metrics, and the dashboard shows **Unknown** instead of 0, when:
@@ -177,6 +189,8 @@ make logs        # follow all container logs
 make refresh     # sync now. The dashboard follows about 30 seconds later
 make lookup CVE=CVE-2021-44228   # what KEV and EPSS say about a CVE
 make changes     # new in KEV and the biggest EPSS rises, last 7 days. Or: make changes DAYS=30
+make backup      # save the database and metrics to backups/
+make restore FILE=backups/tib-....tar.gz
 make status      # how fresh the feeds are, and what was imported
 make build       # rebuild collector image
 make clean       # stop and delete all volumes

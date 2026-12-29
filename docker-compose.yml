@@ -1,9 +1,31 @@
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+
 services:
+
+  # Runs once and exits. The collector used to run as root, so an existing volume belongs to root.
+  tib-data-owner:
+    build: ./collector
+    container_name: tib-data-owner
+    <<: *hardening
+    user: "0:0"
+    cap_add: [CHOWN]
+    network_mode: none
+    volumes:
+      - tib-data:/data
+    # Not deeper: TIB keeps no folders here, and one left by a killed backup is closed to this container.
+    command: find /data -maxdepth 1 ! -user 10001 -exec chown -h 10001:10001 {} +
 
   tib-collector:
     build: ./collector
     container_name: tib-collector
     restart: unless-stopped
+    <<: *hardening
+    tmpfs:
+      # SQLite sorts and compares a new feed here before it is published.
+      - /tmp:size=256m,mode=1777,noexec,nosuid,nodev
     volumes:
       - tib-data:/data
       # CVE lists and Trivy reports to check, see imports/README.md
@@ -25,13 +47,16 @@ services:
     expose:
       - "8080"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 15s
     depends_on:
-      - tib-victoriametrics
+      tib-data-owner:
+        condition: service_completed_successfully
+      tib-victoriametrics:
+        condition: service_started
     networks:
       - tib
 
@@ -40,6 +65,7 @@ services:
     image: ${VICTORIAMETRICS_IMAGE:-victoriametrics/victoria-metrics:v1.159.0}
     container_name: tib-victoriametrics
     restart: unless-stopped
+    <<: *hardening
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${VICTORIAMETRICS_PORT:-8430}:8428"
     volumes:
@@ -55,6 +81,9 @@ services:
     image: ${GRAFANA_IMAGE:-grafana/grafana:13.4.0}
     container_name: tib-grafana
     restart: unless-stopped
+    <<: *hardening
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${GRAFANA_PORT:-3002}:3000"
     environment:
