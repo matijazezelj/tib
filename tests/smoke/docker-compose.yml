@@ -8,6 +8,10 @@ services:
     networks:
       - tib
 
+  tib-collector:
+    volumes:
+      - ${SMOKE_FEEDS_DIR}/imports:/imports:ro
+
   tib-victoriametrics:
     command:
       - --storageDataPath=/storage

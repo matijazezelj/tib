@@ -84,15 +84,25 @@ VIB_VICTORIAMETRICS_URL=http://vib-victoriametrics:8428
 
 ---
 
+### Checking your own files
+
+You do not need VIB. Put a list of CVE IDs or a Trivy JSON report in [`imports/`](imports/README.md), and TIB checks it against KEV and EPSS within a minute:
+
+```bash
+trivy image --format json --output imports/nginx.json nginx:1.25.1
+```
+
+With VIB connected as well, the dashboard shows both together.
+
 ### Looking up CVEs
 
 TIB answers what KEV and EPSS say about one CVE or thousands, with or without VIB:
 
 ```bash
-docker exec tib-collector curl -s http://localhost:8080/api/v1/cves/CVE-2021-44228
+make lookup CVE=CVE-2021-44228
 ```
 
-The API is not published on the host by default. If you set `TIB_API_TOKEN`, add `-H "Authorization: Bearer <token>"`. See [docs/api.md](docs/api.md).
+For programs there is an API. It is not published on the host by default, see [docs/api.md](docs/api.md).
 
 ### How feeds are kept safe
 
@@ -110,9 +120,13 @@ A feed is **stale** (`tib_feed_fresh` is 0) when it has not been confirmed for `
 
 A failed check is not a clean result. TIB leaves out the `tib_kev_*` environment metrics, and the dashboard shows **Unknown** instead of 0, when:
 
+- there is nothing to check: VIB is not configured and the import folder is empty
 - VIB's VictoriaMetrics cannot be reached
 - VIB has not completed a scan in the last 48 hours, or its last scan covered no images
+- a file in the import folder cannot be read
 - the KEV catalog has never been synced
+
+The tables still list the matches that are known.
 
 An image that VIB failed to scan, or on a host that was offline, keeps the findings of its last good scan for up to 48 hours. This needs VIB 0.2.0 or newer: older versions do not mark removed images, so those would be counted for up to 48 hours too.
 
@@ -126,6 +140,9 @@ An image that VIB failed to scan, or on a host that was offline, keeps the findi
 | `tib_kev_affected_images` | — | Distinct images containing at least one KEV-listed CVE |
 | `tib_kev_matches_in_environment` | — | Number of `tib_kev_match` rows (one per CVE x image x severity). Kept for compatibility; prefer the two above |
 | `tib_vib_cve_rows_correlated` | — | How many VIB CVE rows the last correlation read. `0` means VIB reported no findings |
+| `tib_exposure_known` | — | 1 when every source could be read, so the totals are complete |
+| `tib_import_files` | `result` | Files in the import folder, by `ok` and `failed` |
+| `tib_import_oldest_file_timestamp_seconds` | — | When the oldest imported file was last written |
 | `tib_vib_up` | — | 1 when VIB's findings could be read, 0 when they could not. Absent when VIB is not configured |
 | `tib_vib_last_scan_timestamp` | — | When VIB's last completed scan started (Unix seconds) |
 | `tib_kev_match` | `cve_id`, `image`, `severity`, `vendor`, `product`, `due_date`, `ransomware` | 1 per active KEV match |
@@ -149,7 +166,9 @@ An image that VIB failed to scan, or on a host that was offline, keeps the findi
 make up          # start the stack
 make down        # stop
 make logs        # follow all container logs
-make sync-now    # trigger an immediate sync
+make refresh     # sync now. The dashboard follows about 30 seconds later
+make lookup CVE=CVE-2021-44228   # what KEV and EPSS say about a CVE
+make status      # how fresh the feeds are, and what was imported
 make build       # rebuild collector image
 make clean       # stop and delete all volumes
 make test        # unit tests

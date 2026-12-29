@@ -5,3 +5,7 @@ __pycache__/
 *.log
 tib-data/
 .smoke-feeds-*/
+
+# Your own reports
+imports/*
+!imports/README.md

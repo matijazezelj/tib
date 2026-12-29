@@ -15,7 +15,7 @@
       "id": 1,
       "type": "stat",
       "title": "Known-exploited CVEs in Your Environment",
-      "description": "CVEs in your running containers that are on the CISA Known Exploited Vulnerabilities catalog. Unknown means TIB could not read VIB's findings, or has no KEV catalog yet.",
+      "description": "CVEs from VIB and the import folder that are on the CISA Known Exploited Vulnerabilities catalog. Unknown means there is nothing to check yet, TIB could not read VIB or an imported file, or it has no KEV catalog yet. Run make status for details.",
       "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
       "options": {
         "reduceOptions": { "calcs": ["lastNotNull"] },
@@ -87,7 +87,7 @@
       "id": 3,
       "type": "stat",
       "title": "High EPSS CVEs (>50%)",
-      "description": "CVE and image pairs in your environment with >50% exploitation probability. Unknown means TIB could not read VIB's findings, or has no EPSS scores yet.",
+      "description": "CVE and image pairs in your environment with >50% exploitation probability. Unknown means there is nothing to check yet, TIB could not read VIB or an imported file, or it has no EPSS scores yet.",
       "gridPos": { "h": 4, "w": 4, "x": 10, "y": 0 },
       "options": {
         "reduceOptions": { "calcs": ["lastNotNull"] },
@@ -115,7 +115,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "tib-vm" },
-          "expr": "count((last_over_time(tib_cve_epss_score[8h]) and tlast_over_time(tib_cve_epss_score[8h]) >= scalar(tlast_over_time(tib_kev_total[8h]))) > 0.5) or (0 * max((last_over_time(tib_vib_up[8h]) == 1) and on() (last_over_time(tib_feed_entries_total{feed=\"epss\"}[8h]) > 0))) or on() vector(-1)",
+          "expr": "(count((last_over_time(tib_cve_epss_score[8h]) and tlast_over_time(tib_cve_epss_score[8h]) >= scalar(tlast_over_time(tib_kev_total[8h]))) > 0.5) or (0 * max((last_over_time(tib_exposure_known[8h]) == 1) and on() (last_over_time(tib_feed_entries_total{feed=\"epss\"}[8h]) > 0)))) and on() (last_over_time(tib_exposure_known[8h]) == 1) or on() vector(-1)",
           "instant": true,
           "legendFormat": "High EPSS",
           "refId": "A"
@@ -268,7 +268,7 @@
       "id": 7,
       "type": "table",
       "title": "KEV Matches — Active Exploitation in Your Environment",
-      "description": "CVEs actively exploited in the wild (CISA KEV) found in your running containers, most severe first",
+      "description": "CVEs actively exploited in the wild (CISA KEV) found by VIB or in the import folder, most severe first",
       "gridPos": { "h": 10, "w": 24, "x": 0, "y": 12 },
       "options": {
         "sortBy": [{ "displayName": "Severity", "desc": true }],

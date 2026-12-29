@@ -6,6 +6,8 @@ services:
     restart: unless-stopped
     volumes:
       - tib-data:/data
+      # CVE lists and Trivy reports to check, see imports/README.md
+      - ./imports:/imports:ro
     environment:
       - VICTORIAMETRICS_URL=${VICTORIAMETRICS_URL:-http://tib-victoriametrics:8428}
       - VIB_VICTORIAMETRICS_URL=${VIB_VICTORIAMETRICS_URL:-}
