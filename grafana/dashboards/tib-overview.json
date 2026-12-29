@@ -78,6 +78,7 @@
         {
           "datasource": { "type": "prometheus", "uid": "tib-vm" },
           "expr": "last_over_time(tib_kev_total[8h])",
+          "instant": true,
           "legendFormat": "KEV Total",
           "refId": "A"
         }
@@ -150,6 +151,7 @@
         {
           "datasource": { "type": "prometheus", "uid": "tib-vm" },
           "expr": "last_over_time(tib_last_sync_timestamp{feed=\"cisa-kev\"}[7d])",
+          "instant": true,
           "legendFormat": "Last Sync",
           "refId": "A"
         }
@@ -307,8 +309,8 @@
     {
       "id": 7,
       "type": "table",
-      "title": "KEV Matches — Active Exploitation in Your Environment",
-      "description": "CVEs actively exploited in the wild (CISA KEV) found by VIB or in the import folder, most severe first",
+      "title": "Exposure to Known Exploited Vulnerabilities",
+      "description": "Your CVEs that CISA lists as exploited somewhere in the wild, most severe first. This does not mean that they were exploited in your environment. Fix available: whether the scanner knows a fixed version of the package. Partly means that only some of the affected packages have one, and Unknown that the source does not say, as in a plain CVE list.",
       "gridPos": { "h": 10, "w": 24, "x": 0, "y": 12 },
       "options": {
         "sortBy": [{ "displayName": "Severity", "desc": true }],
@@ -339,6 +341,15 @@
                   }
                 ]
               }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "fix_available" },
+            "properties": [
+              { "id": "displayName", "value": "Fix Available" },
+              { "id": "custom.width", "value": 120 },
+              { "id": "mappings", "value": [{ "type": "value", "options": {"Yes": {"color": "green", "index": 0}, "Partly": {"color": "yellow", "index": 1}, "No": {"color": "orange", "index": 2}, "Unknown": {"color": "text", "index": 3}} }] },
+              { "id": "custom.cellOptions", "value": { "type": "color-text" } }
             ]
           },
           { "matcher": { "id": "byName", "options": "image" }, "properties": [{ "id": "displayName", "value": "Image" }] },
@@ -373,7 +384,7 @@
           "id": "organize",
           "options": {
             "excludeByName": { "Time": true, "__name__": true, "severity": true },
-            "indexByName": {},
+            "indexByName": { "Value": 0, "cve_id": 1, "fix_available": 2, "image": 3, "due_date": 4, "vendor": 5, "product": 6, "ransomware": 7 },
             "renameByName": {}
           }
         }

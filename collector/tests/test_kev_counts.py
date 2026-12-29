@@ -73,6 +73,18 @@ class TestKevCounts(unittest.TestCase):
         self.assertEqual(m["tib_kev_distinct_cves"], 3)
         self.assertEqual(m["tib_kev_affected_images"], 1)
 
+    def test_fix_available(self):
+        def fixed(cve, fix):
+            return row(cve, "a") | {"has_fix": fix}
+        report = collector.imports.Report("r.json", frozenset({("CVE-2", "a", "HIGH")}),
+                                          unfixable=frozenset({("CVE-2", "a", "HIGH")}))
+        conn = make_db([f"CVE-{i}" for i in range(1, 5)])
+        m = push(conn, collector.VibData([fixed("CVE-1", "true"), fixed("CVE-2", "true"), fixed("CVE-3", "false"),
+                                          fixed("CVE-4", "")], 1000.0), reports=[report])
+        found = {k.split('cve_id="')[1][:5]: k.split('fix_available="')[1].split('"')[0]
+                 for k in m if k.startswith("tib_kev_match{")}
+        self.assertEqual(found, {"CVE-1": "Yes", "CVE-2": "Partly", "CVE-3": "No", "CVE-4": "Unknown"})
+
     def test_correlation_input_size_is_exported(self):
         conn = make_db(["CVE-1"])
         m = run(conn, [row("CVE-1", "a"), row("CVE-9", "a")])

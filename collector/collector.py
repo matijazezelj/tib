@@ -249,9 +249,17 @@ def push_metrics(conn: sqlite3.Connection, vib: VibData, reports: Sequence[impor
     known = bool(sources) and all(sources)
     lines.append(f"tib_exposure_known {int(known)} {ts}")
 
-    affected = {(c["cve_id"], c["image"], c["severity"]) for c in vib.cves or () if c["cve_id"]}
+    affected, fixable, unfixable = set(), set(), set()
+    for c in vib.cves or ():
+        if c["cve_id"]:
+            finding = (c["cve_id"], c["image"], c["severity"])
+            affected.add(finding)
+            if c["has_fix"] in ("true", "false"):
+                (fixable if c["has_fix"] == "true" else unfixable).add(finding)
     for report in reports:
         affected |= report.findings
+        fixable |= report.fixable
+        unfixable |= report.unfixable
     affected = sorted(affected)
 
     # Cross-reference: which of these CVEs are in KEV?
@@ -286,10 +294,14 @@ def push_metrics(conn: sqlite3.Connection, vib: VibData, reports: Sequence[impor
             kev_matches += 1
             kev_cves.add(cve_id)
             kev_images.add(image)
+            finding = (cve_id, image, severity)
+            fix = {(True, False): "Yes", (True, True): "Partly", (False, True): "No"}.get(
+                (finding in fixable, finding in unfixable), "Unknown")
             lines.append(
                 f'tib_kev_match{{cve_id="{_safe_label(cve_id)}",'
                 f'image="{_safe_label(image)}",'
                 f'severity="{_safe_label(severity)}",'
+                f'fix_available="{fix}",'
                 f'vendor="{_safe_label(vendor or "")}",'
                 f'product="{_safe_label(product or "")}",'
                 f'due_date="{_safe_label(due_date or "")}",'

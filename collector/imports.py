@@ -29,6 +29,10 @@ class Report(NamedTuple):
     skipped: int = 0  # lines or findings without a CVE ID
     modified: float = 0.0
     error: Optional[str] = None
+    # Findings with a fixed package version, and without one. A finding is in both if only some of its
+    # packages have a fix, and in neither if the file does not say.
+    fixable: frozenset = frozenset()
+    unfixable: frozenset = frozenset()
 
 
 def _files(folder: Path) -> list[os.DirEntry]:
@@ -97,11 +101,10 @@ def _read_file(entry: os.DirEntry) -> Report:
         raise ImportFailed(f"larger than {MAX_BYTES // 1024 // 1024} MB")
     # PowerShell writes UTF-16 when it redirects a command's output.
     encoding = "utf-16" if body[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
-    findings, skipped = parse(entry.name, body.decode(encoding, "replace"))
-    return Report(entry.name, frozenset(findings), skipped, modified)
+    return parse(entry.name, body.decode(encoding, "replace"))._replace(modified=modified)
 
 
-def _parse_list(name: str, text: str) -> tuple[set, int]:
+def _parse_list(name: str, text: str) -> Report:
     findings, skipped = set(), 0
     for line in text.splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
@@ -112,10 +115,10 @@ def _parse_list(name: str, text: str) -> tuple[set, int]:
     if not findings:
         # An empty list is more likely a mistake than good news.
         raise ImportFailed("no CVE IDs in it")
-    return findings, skipped
+    return Report(name, frozenset(findings), skipped)
 
 
-def _parse_trivy(name: str, text: str) -> tuple[set, int]:
+def _parse_trivy(name: str, text: str) -> Report:
     try:
         report = json.loads(text)
     except (ValueError, RecursionError):
@@ -131,16 +134,17 @@ def _parse_trivy(name: str, text: str) -> tuple[set, int]:
     if not any(r.get("Class") in ("os-pkgs", "lang-pkgs") or r.get("Vulnerabilities") for r in results):
         raise ImportFailed("no packages were checked for vulnerabilities in this report")
     asset = str(report["ArtifactName"])
-    findings, skipped = set(), 0
+    fixable, unfixable, skipped = set(), set(), 0
     try:
         for result in results:
             for vulnerability in result.get("Vulnerabilities") or []:
                 cve = feeds.normalise_cve(vulnerability["VulnerabilityID"])
                 severity = str(vulnerability.get("Severity")).upper()
                 if cve:
-                    findings.add((cve, asset, severity if severity in SEVERITIES else "UNKNOWN"))
+                    (fixable if vulnerability.get("FixedVersion") else unfixable).add(
+                        (cve, asset, severity if severity in SEVERITIES else "UNKNOWN"))
                 else:
                     skipped += 1
     except (AttributeError, KeyError, TypeError):
         raise ImportFailed("not a Trivy JSON report") from None
-    return findings, skipped
+    return Report(name, frozenset(fixable | unfixable), skipped, fixable=frozenset(fixable), unfixable=frozenset(unfixable))

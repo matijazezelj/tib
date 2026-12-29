@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- The KEV table shows whether a fix is available, from Trivy reports and from VIB. `tib_kev_match` has a new label `fix_available`
+
+### Changed
+- The KEV table is now called "Exposure to Known Exploited Vulnerabilities". The old title read as if TIB had detected exploitation in your environment
+
+### Fixed
+- "Last Sync" and "Total KEV Catalog" said "No data" for a while after a fresh start, with the default range of 7 days
+
 ## [0.2.0] — 2026-12-29
 
 TIB now also works without VIB: import Trivy reports or CVE lists, look up any CVE, and see what is new in KEV and EPSS.
