@@ -236,6 +236,9 @@ def check_matches(stack):
     exploited = [("CVE-2099-0001", "app:1"), ("CVE-2099-0001", "app:2"), ("CVE-2099-0002", "app:1")]
     expect_cves(KEV_TABLE, exploited)
     expect_cves(EPSS_TABLE, exploited + [("CVE-2099-0004", "app:1")])
+    # The table sorts by this number, and shows it as the severity's name.
+    ranks = {(r["metric"]["severity"], float(r["value"][1])) for r in panel(KEV_TABLE)}
+    expect("severity ranks", ranks, {("HIGH", 4), ("LOW", 2)})
 
 
 def epss(scores=()):
