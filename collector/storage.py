@@ -28,8 +28,14 @@ def _feed_state(conn: sqlite3.Connection) -> None:
         conn.execute(f"ALTER TABLE feed_meta ADD COLUMN {column}")
 
 
+def _feed_digest(conn: sqlite3.Connection) -> None:
+    conn.execute("ALTER TABLE feed_meta ADD COLUMN digest TEXT")
+    # Download once more, to have the digest of the current data.
+    conn.execute("UPDATE feed_meta SET etag = NULL, last_modified = NULL")
+
+
 # Append only: a database records how many of these it has been through.
-MIGRATIONS = (_baseline, _feed_state)
+MIGRATIONS = (_baseline, _feed_state, _feed_digest)
 
 
 def open_db(path: Path) -> sqlite3.Connection:

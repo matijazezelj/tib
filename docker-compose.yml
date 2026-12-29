@@ -17,6 +17,16 @@ services:
       - EPSS_INTERVAL_HOURS=${EPSS_INTERVAL_HOURS:-}
       - FEED_MAX_AGE_HOURS=${FEED_MAX_AGE_HOURS:-}
       - FEED_MAX_SHRINK_PERCENT=${FEED_MAX_SHRINK_PERCENT:-}
+      - TIB_API_TOKEN=${TIB_API_TOKEN:-}
+    # The API, on TIB's own network only. docker-compose.api.yml publishes it on the host.
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     depends_on:
       - tib-victoriametrics
     networks:

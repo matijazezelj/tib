@@ -8,6 +8,9 @@
 - `KEV_FEED_URL` and `EPSS_FEED_URL`, to fetch the feeds from an internal mirror
 - `make smoke`: an end-to-end test with real containers and made-up feeds, which also runs in CI
 
+- Read-only API to look up what KEV and EPSS say about one CVE or a batch, and how fresh that is ([docs/api.md](docs/api.md)). It is not
+  published on the host unless you add `docker-compose.api.yml`, which requires a token
+- A health check for the collector container
 - Metrics for feed health: `tib_feed_fresh`, `tib_feed_up`, `tib_feed_source_timestamp_seconds`, `tib_feed_refreshes_total`,
   `tib_feed_refresh_duration_seconds`, `tib_feed_rejected_records` and `tib_feed_duplicate_records`, and a "Feed Status" tile
 - `KEV_INTERVAL_HOURS`, `EPSS_INTERVAL_HOURS`, `FEED_MAX_AGE_HOURS` and `FEED_MAX_SHRINK_PERCENT`

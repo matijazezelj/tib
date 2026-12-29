@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -22,6 +23,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 FIXTURES = HERE / "fixtures"
 VM = "http://127.0.0.1:18430"
+API = "http://127.0.0.1:18431"
+TOKEN = "smoke-test-token-0123456789"
 GRAFANA = "http://127.0.0.1:13002"
 PASSWORD = "smoke-test"
 # TIB's own VictoriaMetrics doubles as VIB's: the metric names do not overlap.
@@ -66,6 +69,8 @@ class Stack:
             "BIND_ADDR": "127.0.0.1",
             "VICTORIAMETRICS_PORT": "18430",
             "GRAFANA_PORT": "13002",
+            "API_PORT": "18431",
+            "TIB_API_TOKEN": TOKEN,
             "VICTORIAMETRICS_URL": VIB_URL,
             "VIB_VICTORIAMETRICS_URL": "",
             "SYNC_ON_STARTUP": "false",
@@ -76,7 +81,7 @@ class Stack:
     def compose(self, *args, **kwargs):
         # --env-file: ignore any local .env, so a run does not depend on the user's own setup.
         command = ["docker", "compose", "--project-directory", str(ROOT), "--env-file", os.devnull,
-                   "-f", str(ROOT / "docker-compose.yml"), "-f", str(HERE / "docker-compose.yml"), *args]
+                   "-f", str(ROOT / "docker-compose.yml"), "-f", str(ROOT / "docker-compose.api.yml"), "-f", str(HERE / "docker-compose.yml"), *args]
         return subprocess.run(command, env=self.env, check=kwargs.pop("check", True), **kwargs)
 
     def sync(self, vib_url=VIB_URL):
@@ -172,6 +177,45 @@ def expect_unknown():
     expect_cves(TREND, [])
     expect_cves(KEV_TABLE, [])
     expect_cves(EPSS_TABLE, [])
+
+
+def ask(path, data=None, token=TOKEN):
+    """Status and JSON body of an API request."""
+    try:
+        return 200, json.loads(http(f"{API}{path}", data, {"Authorization": f"Bearer {token}"}))
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def expect(what, got, expected):
+    if got != expected:
+        raise Failed(f"{what}: expected {expected}, got {got}")
+
+
+def check_api_before_first_sync(stack):
+    print("== The API runs, but has no data yet", flush=True)
+    eventually("API", lambda: http(f"{API}/healthz"))
+    expect("readiness", ask("/readyz")[0], 503)
+    status, body = ask("/api/v1/cves/CVE-2099-0001")
+    expect("lookup", (status, body["results"]["CVE-2099-0001"]["kev"]), (200, {"listed": None}))
+    without_token = subprocess.run(
+        ["docker", "compose", "--project-directory", str(ROOT), "--env-file", os.devnull, "-f",
+         str(ROOT / "docker-compose.yml"), "-f", str(ROOT / "docker-compose.api.yml"), "config", "-q"],
+        env=stack.env | {"TIB_API_TOKEN": ""}, capture_output=True)
+    if without_token.returncode == 0:
+        raise Failed("the API can be published without a token")
+
+
+def check_api(stack):
+    print("== The API answers from the synced feeds", flush=True)
+    expect("readiness", ask("/readyz")[0], 200)
+    expect("a wrong token", ask("/api/v1/status", token="wrong")[0], 401)
+    status, body = ask("/api/v1/enrich", b'{"cves": ["cve-2099-0001", "CVE-2099-0005", "GHSA-x"]}')
+    expect("status", status, 200)
+    results = {cve: (r["kev"]["listed"], r["epss"]["score"]) for cve, r in body["results"].items()}
+    expect("results", results, {"CVE-2099-0001": (True, 0.91), "CVE-2099-0005": (False, 0.001)})
+    expect("invalid", body["invalid"], ["GHSA-x"])
+    expect("feeds", {f: s["status"] for f, s in body["feeds"].items()}, {"kev": "fresh", "epss": "fresh"})
 
 
 def check_no_scan_yet(stack):
@@ -291,7 +335,7 @@ def main():
         stack.compose("up", "-d", "--build")
         eventually("VictoriaMetrics", lambda: http(f"{VM}/health"))
         eventually("Grafana", lambda: http(f"{GRAFANA}/api/health"), 120)
-        for check in (check_no_scan_yet, check_matches, check_broken_feed, check_new_kev_entry,
+        for check in (check_api_before_first_sync, check_no_scan_yet, check_api, check_matches, check_broken_feed, check_new_kev_entry,
                       check_unreachable, check_failed_image, check_no_images, check_clean):
             check(stack)
         check_service(stack)
