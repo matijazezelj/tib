@@ -24,7 +24,7 @@ services:
 
   tib-victoriametrics:
     # Keep the whole image in the default: Dependabot skips images whose tag alone is a variable.
-    image: ${VICTORIAMETRICS_IMAGE:-victoriametrics/victoria-metrics:v1.153.0}
+    image: ${VICTORIAMETRICS_IMAGE:-victoriametrics/victoria-metrics:v1.159.0}
     container_name: tib-victoriametrics
     restart: unless-stopped
     ports:
@@ -39,7 +39,7 @@ services:
       - tib
 
   tib-grafana:
-    image: ${GRAFANA_IMAGE:-grafana/grafana:13.2.3}
+    image: ${GRAFANA_IMAGE:-grafana/grafana:13.4.0}
     container_name: tib-grafana
     restart: unless-stopped
     ports:
