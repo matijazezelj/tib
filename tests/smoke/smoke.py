@@ -372,7 +372,9 @@ def check_backup(stack):
 
     def samples():
         lines = http(f"{VM}/api/v1/export?match[]=tib_kev_total").splitlines()
-        return {t: v for line in map(json.loads, lines) for t, v in zip(line["timestamps"], line["values"])}
+        found = [pair for line in map(json.loads, lines) for pair in zip(line["timestamps"], line["values"])]
+        expect("samples that are there twice", len(found) - len(set(found)), 0)
+        return dict(found)
     history = samples()
     if not history:
         raise Failed("no metrics to back up")
@@ -399,6 +401,7 @@ def check_backup(stack):
     expect("restoring half a backup", restore(saved[:len(saved) // 2]), 1)
     expect("readiness", ask("/readyz")[0], 503)
     expect("restoring the backup", restore(saved), 0)
+    expect("restoring it again", restore(saved), 0)
     after = ask("/api/v1/changes?days=3650")[1]
     for key in ("snapshot_id", "kev", "epss"):
         expect(key, after[key], before[key])

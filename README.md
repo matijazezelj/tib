@@ -127,7 +127,7 @@ Expect about 15 MB of disk per month of EPSS history. That was measured on Decem
 
 `make backup` writes one file to `backups/` while TIB keeps running. It holds the database, with the feeds and their history, and TIB's metrics for the graphs. The metrics name your images, so treat the file as private. Changes you made in Grafana itself are not in it.
 
-To restore, also on another machine, start TIB and run `make restore FILE=...`. It replaces the database, and adds the metrics to the ones already there. A damaged file is refused before anything changes. A backup from an older TIB works, one from a newer TIB does not.
+To restore, also on another machine, start TIB and run `make restore FILE=...`. It replaces the database, adds the metrics to the ones already there, and then gets the current feeds. A damaged file is refused before anything changes. A backup from an older TIB works, one from a newer TIB does not.
 
 ### How the containers are locked down
 

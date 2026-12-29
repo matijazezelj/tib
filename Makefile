@@ -40,6 +40,8 @@ backup:
 restore:
 	@test -f "$(FILE)" || { echo "Usage: make restore FILE=backups/tib-....tar.gz"; exit 2; }
 	@docker exec -i tib-collector python /app/cli.py restore < "$(FILE)"
+	@echo "Getting the current feeds, since those in a backup can be old:"
+	@docker exec tib-collector python /app/collector.py --once
 
 clean:
 	docker compose down -v --rmi local

@@ -74,6 +74,8 @@ services:
       - --storageDataPath=/storage
       - --retentionPeriod=${VICTORIAMETRICS_RETENTION:-90d}
       - --httpListenAddr=:8428
+      # Drops exact copies of a sample, which restoring a backup twice would add.
+      - --dedup.minScrapeInterval=1ms
     networks:
       - tib
 

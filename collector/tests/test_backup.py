@@ -100,6 +100,13 @@ class TestBackup(test_feeds.FeedCase):
                 self.assertEqual((self.cves(), self.vm.imported), (ids(9), []))
         self.assertNothingLeft()
 
+    def test_one_at_a_time(self):
+        with backup._workspace(self.path) as tmp:
+            self.assertRaisesRegex(backup.BackupError, "another", self.create)
+            self.assertRaisesRegex(backup.BackupError, "another", self.restore, b"")
+            self.assertTrue(os.path.isdir(tmp))
+        self.create()
+
     def test_a_backup_from_a_newer_tib(self):
         self.conn.execute("PRAGMA user_version = 99")
         saved = self.create()

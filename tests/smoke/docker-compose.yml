@@ -17,5 +17,6 @@ services:
       - --storageDataPath=/storage
       - --retentionPeriod=90d
       - --httpListenAddr=:8428
+      - --dedup.minScrapeInterval=1ms
       - --search.latencyOffset=0s
       - --inmemoryDataFlushInterval=1s

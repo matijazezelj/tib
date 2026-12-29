@@ -1,13 +1,14 @@
 """Backup and restore: the database, and TIB's metrics from VictoriaMetrics, in one .tar.gz stream."""
 
+import fcntl
 import os
 import shutil
 import sqlite3
 import tarfile
 import tempfile
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Iterator
 
 import requests
 
@@ -16,6 +17,7 @@ import storage
 DATABASE = "tib.db"
 METRICS = "metrics.native"
 PREFIX = ".backup-"
+LOCK = ".lock"
 TIMEOUT = (10, 300)
 
 
@@ -23,11 +25,18 @@ class BackupError(Exception):
     pass
 
 
-def _workspace(database: Path) -> tempfile.TemporaryDirectory:
-    """On the data volume: /tmp is small, and in memory."""
-    for left in database.parent.glob(f"{PREFIX}*"):  # from a run that was killed
-        shutil.rmtree(left, ignore_errors=True)
-    return tempfile.TemporaryDirectory(prefix=PREFIX, dir=database.parent)
+@contextmanager
+def _workspace(database: Path) -> Iterator[str]:
+    """On the data volume: /tmp is small, and in memory. One run at a time."""
+    with open(database.parent / LOCK, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise BackupError("another backup or restore is running") from None
+        for left in database.parent.glob(f"{PREFIX}*"):  # from a run that was killed
+            shutil.rmtree(left, ignore_errors=True)
+        with tempfile.TemporaryDirectory(prefix=PREFIX, dir=database.parent) as tmp:
+            yield tmp
 
 
 def _check(path: Path) -> None:
@@ -85,7 +94,7 @@ def restore(database: Path, victoriametrics: str, source: BinaryIO) -> None:
         except RuntimeError as e:
             raise BackupError(str(e)) from None
 
-        # The metrics first: importing them twice does no harm, so a failure here can just be repeated.
+        # The metrics first: VictoriaMetrics drops exact copies, so a failure here can just be repeated.
         if os.path.getsize(found[METRICS]):
             try:
                 with open(found[METRICS], "rb") as f:
