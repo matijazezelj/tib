@@ -46,9 +46,13 @@ def _history(conn: sqlite3.Connection) -> None:
     conn.execute("""CREATE TABLE epss_history (
         cve_id TEXT NOT NULL, until INTEGER NOT NULL, score REAL,
         PRIMARY KEY (cve_id, until)) WITHOUT ROWID""")
+    # The days that TIB saw. While it was off, scores changed without leaving a trace.
+    conn.execute("CREATE TABLE epss_snapshots (published INTEGER PRIMARY KEY)")
     conn.execute("ALTER TABLE feed_meta ADD COLUMN history_since TEXT")
     # The current data is the starting point. Without a digest it is about to be replaced unseen.
     conn.execute("UPDATE feed_meta SET history_since = source_published WHERE digest IS NOT NULL")
+    conn.execute("INSERT INTO epss_snapshots SELECT CAST(strftime('%s', history_since) AS INTEGER) FROM feed_meta "
+                 "WHERE feed = 'epss' AND history_since IS NOT NULL")
 
 
 # Append only: a database records how many of these it has been through.

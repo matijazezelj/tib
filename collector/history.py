@@ -11,6 +11,8 @@ WINDOWS = {"1d": 1, "7d": 7, "30d": 30}
 # The scores appear at about the same time every day, but not to the second. "A day ago" must find
 # yesterday's scores, not those of the day before.
 SLACK = timedelta(hours=6)
+# How old the scores that TIB had at some moment may have been. EPSS sometimes skips a day.
+MAX_GAP = timedelta(days=2)
 MAX_CHANGES = 1000
 MAX_RISES = 25
 MIN_RISE = 0.05
@@ -37,8 +39,11 @@ def record(conn: sqlite3.Connection, table: str, stage: str, since: Optional[str
             _record_epss(conn, stage, at)
         else:
             conn.execute("DELETE FROM epss_history")
+            conn.execute("DELETE FROM epss_snapshots")
+        conn.execute("INSERT OR IGNORE INTO epss_snapshots VALUES (?)", (at,))
         cutoff = now - timedelta(days=epss_days)
         conn.execute("DELETE FROM epss_history WHERE until < ?", (int(cutoff.timestamp()),))
+        conn.execute("DELETE FROM epss_snapshots WHERE published < ?", (int(cutoff.timestamp()),))
         if since and datetime.fromisoformat(since) < cutoff:
             since = cutoff.isoformat()
     return since or published.astimezone(timezone.utc).isoformat()
@@ -66,7 +71,7 @@ def _record_kev(conn: sqlite3.Connection, stage: str, at: int) -> None:
 # ── Reading ───────────────────────────────────────────────────────────────────
 
 def earlier_scores(conn: sqlite3.Connection, wanted: str, epss: sqlite3.Row) -> dict[str, Optional[dict]]:
-    """For each window, the CVEs whose score was different then. None if the history is too short.
+    """For each window, the CVEs whose score was different then. None if TIB did not see the scores of that day.
 
     wanted is a JSON list of CVE IDs."""
     result: dict[str, Optional[dict]] = {}
@@ -76,7 +81,9 @@ def earlier_scores(conn: sqlite3.Connection, wanted: str, epss: sqlite3.Row) -> 
         if not now or not epss["history_since"]:
             continue
         then = datetime.fromisoformat(now) - timedelta(days=days) + SLACK
-        if datetime.fromisoformat(epss["history_since"]) > then:
+        seen = conn.execute("SELECT MAX(published) FROM epss_snapshots WHERE published <= ?",
+                            (int(then.timestamp()),)).fetchone()[0]
+        if seen is None or then.timestamp() - seen > MAX_GAP.total_seconds():
             continue
         # SQLite takes the score from the row that has the MIN.
         result[window] = {row["cve_id"]: row["score"] for row in conn.execute(

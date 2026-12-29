@@ -87,7 +87,7 @@ curl -H "Authorization: Bearer $TIB_API_TOKEN" -d '{"cves": ["CVE-2021-44228", "
 | `snapshot_id` | Changes when the data of either feed changes. All results in one answer come from the same snapshot |
 | `score` | EPSS: the estimated probability of exploitation in the next 30 days, from 0 to 1. Not a severity |
 | `percentile` | EPSS: the share of all CVEs with the same or a lower score |
-| `earlier` | EPSS: the score 1, 7 and 30 days before the current one. `null` if the CVE had no score then, or if that is before `history_since` |
+| `earlier` | EPSS: the score 1, 7 and 30 days before the current one. `null` if the CVE had no score then, or if TIB did not see the scores of that day, for example because it was off |
 | `removed` | KEV, for a CVE that is not listed: when CISA took it off the list, if TIB saw that |
 | `history_since` | When TIB started to follow this feed's changes. It never fills in what happened before |
 | `due_date` | CISA's deadline for US federal agencies |
@@ -109,7 +109,9 @@ For more than 10,000 CVEs, send several requests and compare their `snapshot_id`
 }
 ```
 
-`change` is `added`, `removed` or `ransomware`. `old` and `new` are the ransomware values.
+`change` is `added`, `removed` or `ransomware`. `old` and `new` are the ransomware values. `at` is when CISA released the catalog in which TIB first saw the change. For the day CISA lists for an entry, look at its `date_added`.
+
+`before` is the last score TIB had at `since`, and `null` for a CVE that had none. If TIB was off for a while, the changes of that time show up together when it is back.
 
 IDs are matched regardless of case and returned in upper case.
 

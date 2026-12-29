@@ -43,6 +43,7 @@ class TestEpss(HistoryCase):
     def test_earlier_scores(self):
         self.scores(0, "CVE-2099-0001,0.1")
         self.assertEqual(self.earlier(), {"1d": None, "7d": None, "30d": None})
+        self.scores(22, "CVE-2099-0001,0.1")
         self.scores(25, "CVE-2099-0001,0.2", "CVE-2099-0002,0.7")
         self.scores(29, "CVE-2099-0001,0.3", "CVE-2099-0002,0.7")
         # Published some seconds earlier or later than the day before.
@@ -50,6 +51,14 @@ class TestEpss(HistoryCase):
         self.assertEqual(self.earlier(), {"1d": 0.3, "7d": 0.1, "30d": 0.1})
         # Not scored 7 days ago, and the same score since.
         self.assertEqual(self.earlier("CVE-2099-0002"), {"1d": 0.7, "7d": None, "30d": None})
+
+    def test_days_that_tib_missed_are_unknown(self):
+        self.scores(0, "CVE-2099-0001,0.1")
+        self.scores(20, "CVE-2099-0001,0.3")
+        self.assertEqual(self.earlier(), {"1d": None, "7d": None, "30d": None})
+        # One day that the source skipped does not matter.
+        self.scores(22, "CVE-2099-0001,0.4")
+        self.assertEqual(self.earlier(), {"1d": 0.3, "7d": None, "30d": None})
 
     def test_going_back_to_an_old_score(self):
         for day, score in ((0, "0.1"), (1, "0.9"), (2, "0.1")):
@@ -72,8 +81,8 @@ class TestEpss(HistoryCase):
     def test_old_scores_are_dropped(self):
         for day in range(0, 40, 5):
             self.scores(day, f"CVE-2099-0001,0.{10 + day}", history_days=10)
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM epss_history").fetchone()[0], 2)
-        self.assertEqual(self.earlier(), {"1d": 0.4, "7d": 0.35, "30d": None})
+        for table in ("epss_history", "epss_snapshots"):
+            self.assertEqual(self.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 2, table)
 
     def test_biggest_rises(self):
         self.scores(35, "CVE-2099-0001,0.1", "CVE-2099-0002,0.1", "CVE-2099-0003,0.9")
@@ -105,7 +114,7 @@ class TestStart(HistoryCase):
         for digest, since in (("abc", "2026-12-01T00:00:00+00:00"), (None, None)):
             path = Path(self.tmp.name) / f"{digest}.db"
             conn = storage.open_db(path)
-            for sql in ("DROP TABLE kev_history", "DROP TABLE epss_history",
+            for sql in ("DROP TABLE kev_history", "DROP TABLE epss_history", "DROP TABLE epss_snapshots",
                         "ALTER TABLE feed_meta DROP COLUMN history_since", "PRAGMA user_version = 3"):
                 conn.execute(sql)
             conn.execute("INSERT INTO feed_meta (feed, entry_count, source_published, digest) "
@@ -113,6 +122,8 @@ class TestStart(HistoryCase):
             conn.close()
             conn = storage.open_db(path)
             self.assertEqual(conn.execute("SELECT history_since FROM feed_meta").fetchone()[0], since)
+            seen = [r[0] for r in conn.execute("SELECT published FROM epss_snapshots")]
+            self.assertEqual(seen, [int(datetime.fromisoformat(since).timestamp())] if since else [])
             conn.close()
 
     def test_a_gap_starts_the_epss_history_again(self):
@@ -134,6 +145,8 @@ class TestStart(HistoryCase):
         self.catalog(0, "CVE-2099-0001", "CVE-2099-0002")
         self.catalog(1, "CVE-2099-0001")
         self.scores(0, "CVE-2099-0001,0.1", "CVE-2099-0002,0.1")
+        self.scores(1, "CVE-2099-0001,0.1", "CVE-2099-0002,0.1")
+        self.scores(7, "CVE-2099-0001,0.1", "CVE-2099-0002,0.1")
         self.scores(8, "CVE-2099-0001,0.5", "CVE-2099-0002,0.1")
         code, out = run(cli.changes, "3650")
         self.assertEqual(code, 0)

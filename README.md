@@ -60,7 +60,7 @@ Open **http://localhost:3002** — login `admin` / your `GRAFANA_ADMIN_PASSWORD`
 | `KEV_INTERVAL_HOURS`, `EPSS_INTERVAL_HOURS` | `SYNC_INTERVAL_HOURS` | Refresh one feed on its own schedule |
 | `FEED_MAX_AGE_HOURS` | `48` | Call a feed stale when it has not been confirmed for this long |
 | `FEED_MAX_SHRINK_PERCENT` | `10` | Refuse a feed that suddenly lost more than this share of its entries |
-| `EPSS_HISTORY_DAYS` | `90` | How long to remember old EPSS scores. KEV changes are kept for good |
+| `EPSS_HISTORY_DAYS` | `90` | How long to remember old EPSS scores, up to 3650. KEV changes are kept for good |
 | `SYNC_ON_STARTUP` | `true` | Sync feeds immediately on start |
 | `KEV_FEED_URL`, `EPSS_FEED_URL` | the public feeds | Fetch the feeds from an internal mirror instead |
 | `TIB_API_TOKEN` | — | Token for the [API](docs/api.md), at least 16 characters |
@@ -119,7 +119,7 @@ A feed is **stale** (`tib_feed_fresh` is 0) when it has not been confirmed for `
 
 ### History
 
-TIB remembers what changes from the day you start it: entries added to and removed from KEV, changes to CISA's ransomware flag, and earlier EPSS scores. It does not fill in what happened before that. `make changes` shows the last days, and `make lookup` how a CVE's score moved.
+TIB remembers what changes from the day you start it: entries added to and removed from KEV, changes to CISA's ransomware flag, and earlier EPSS scores. It does not fill in what happened before that, or while it was off. `make changes` shows the last days, and `make lookup` how a CVE's score moved.
 
 Expect about 15 MB of disk per month of EPSS history. That was measured on December 2026, when most scores were recalculated on one day.
 

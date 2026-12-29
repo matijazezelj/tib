@@ -45,23 +45,23 @@ DB_PATH = Path(os.environ.get("DB_PATH", "/data/tib.db"))
 IMPORT_DIR = Path(os.environ.get("IMPORT_DIR", "/imports"))
 
 
-def _number(name: str, default: float) -> float:
+def _number(name: str, default: float, maximum: float = 1_000_000) -> float:
     """A number above zero from the environment; unset and empty mean the default."""
     value = os.environ.get(name, "").strip()
     try:
         number = float(value) if value else default
     except ValueError:
         number = 0
-    if not 0 < number < float("inf"):
-        logger.error("FATAL: %s must be a number above 0, got %r", name, value)
+    if not 0 < number <= maximum:
+        logger.error("FATAL: %s must be a number above 0 and at most %g, got %r", name, maximum, value)
         sys.exit(1)
     return number
 
 
 SYNC_INTERVAL_HOURS = _number("SYNC_INTERVAL_HOURS", 6)
-FEED_MAX_AGE = timedelta(hours=_number("FEED_MAX_AGE_HOURS", 48))
+FEED_MAX_AGE = timedelta(hours=_number("FEED_MAX_AGE_HOURS", 48, 87600))
 FEED_MAX_SHRINK = _number("FEED_MAX_SHRINK_PERCENT", 10) / 100
-EPSS_HISTORY_DAYS = _number("EPSS_HISTORY_DAYS", 90)
+EPSS_HISTORY_DAYS = _number("EPSS_HISTORY_DAYS", 90, 3650)
 
 CISA_KEV_URL = (
     os.environ.get("KEV_FEED_URL")
