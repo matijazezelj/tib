@@ -1,5 +1,6 @@
 .PHONY: up down restart logs build clean sync-now refresh lookup status changes backup restore test smoke
 
+# Also rebuilds the collector if its code changed
 up:
 	docker compose up -d
 

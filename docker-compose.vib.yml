@@ -1,0 +1,13 @@
+# Connects TIB to a VIB on the same Docker host, over VIB's own network. Start VIB first, and put this in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.vib.yml
+services:
+  tib-collector:
+    environment:
+      - VIB_VICTORIAMETRICS_URL=${VIB_VICTORIAMETRICS_URL:-http://vib-victoriametrics:8428}
+    networks:
+      - tib
+      - vib
+
+networks:
+  vib:
+    external: true
