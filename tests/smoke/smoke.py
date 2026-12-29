@@ -316,6 +316,12 @@ def check_service(stack):
                            check=True, capture_output=True, text=True).stdout.strip()
     if state != "true 0":
         raise Failed(f"tib-collector is not staying up: running, restarts = {state}")
+
+    def healthy():
+        expect("health check", subprocess.run(
+            ["docker", "inspect", "-f", "{{.State.Health.Status}}", "tib-collector"],
+            check=True, capture_output=True, text=True).stdout.strip(), "healthy")
+    eventually("tib-collector", healthy)
     stack.compose("stop", "tib-collector")
     code = subprocess.run(["docker", "inspect", "-f", "{{.State.ExitCode}}", "tib-collector"],
                           check=True, capture_output=True, text=True).stdout.strip()

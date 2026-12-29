@@ -75,7 +75,7 @@ curl -H "Authorization: Bearer $TIB_API_TOKEN" -d '{"cves": ["CVE-2021-44228", "
 | Field | Meaning |
 |---|---|
 | `status` | `fresh`, `stale` (not confirmed recently, or the source stopped publishing) or `unavailable` (never loaded) |
-| `complete` | False if the feed was never loaded, or had records without a usable CVE ID |
+| `complete` | False if the feed was never loaded, had records without a usable CVE ID, or was loaded by an older TIB and not refreshed since |
 | `published`, `version` | What the source says about its own data |
 | `last_success` | When TIB last confirmed the data, also if it had not changed |
 | `last_error` | Why the last refresh failed. TIB keeps serving the last good data |
@@ -86,11 +86,13 @@ curl -H "Authorization: Bearer $TIB_API_TOKEN" -d '{"cves": ["CVE-2021-44228", "
 | `ransomware`, `forensic_triage` | CISA's own wording |
 | `invalid` | Entries of the request that are not CVE IDs. The others are still answered |
 
+For more than 10,000 CVEs, send several requests and compare their `snapshot_id`. If it changed in between, ask again for the earlier ones.
+
 IDs are matched regardless of case and returned in upper case.
 
 ## Errors
 
-Errors are `{"error": "..."}` with status 400 (malformed), 401 (token), 404, 411 (no `Content-Length`), 413 (too large), 500, or 503 with `Retry-After` when more than 16 requests run at once.
+Errors are `{"error": "..."}` with status 400 (malformed), 401 (token), 404, 411 (no `Content-Length`), 413 (too large), 500, 501 (method), or 503 with `Retry-After` when more than 16 requests run at once.
 
 ## Compatibility
 

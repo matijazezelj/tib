@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import api  # noqa: E402
 import feeds  # noqa: E402
+import requests  # noqa: E402
 import test_feeds  # noqa: E402
 from test_feeds import entry, epss, ids, kev  # noqa: E402
 
@@ -74,6 +75,18 @@ class TestLookup(ApiCase):
             self.assertEqual((body["feeds"]["kev"]["status"], body["feeds"]["kev"]["complete"]), (status, False))
             self.assertEqual(body["results"]["CVE-2099-9999"]["kev"], {"listed": listed})
         self.assertTrue(body["results"]["CVE-2099-0001"]["kev"]["listed"])
+
+    def test_data_from_before_an_upgrade_rules_nothing_out(self):
+        empty = self.ask("GET", "/api/v1/status")[1]["snapshot_id"]
+        self.conn.execute("INSERT INTO kev (cve_id) VALUES ('CVE-2099-0001')")
+        self.conn.execute("INSERT INTO feed_meta (feed, last_synced, entry_count) VALUES ('cisa-kev', ?, 1)",
+                          (self.now.isoformat(),))
+        body = self.enrich(["CVE-2099-0001", "CVE-2099-0002"])[1]
+        self.assertEqual([r["kev"]["listed"] for r in body["results"].values()], [True, None])
+        self.assertFalse(body["feeds"]["kev"]["complete"])
+        self.assertNotEqual(body["snapshot_id"], empty)
+        self.load()
+        self.assertTrue(self.ask("GET", "/api/v1/status")[1]["feeds"]["kev"]["complete"])
 
     def test_stale_data_is_served_and_marked(self):
         self.load(now=self.now - timedelta(hours=49))
@@ -142,6 +155,9 @@ class TestRequests(ApiCase):
         self.assertEqual(self.ask("POST", "/api/v1/enrich", None, {"Content-Length": str(len(big))})[0], 413)
         self.assertEqual(self.ask("POST", "/api/v1/enrich", None, {"Content-Length": "-1"})[0], 411)
 
+    def test_unknown_methods_get_json_too(self):
+        self.assertEqual(self.ask("DELETE", "/api/v1/status")[0], 501)
+
     def test_the_largest_batch(self):
         self.load()
         status, body = self.enrich(ids(api.MAX_CVES))
@@ -171,6 +187,11 @@ class TestToken(ApiCase):
                 self.assertEqual(self.ask("GET", "/api/v1/status", headers=headers)[0], expected)
         self.assertEqual(self.ask("POST", "/api/v1/enrich", '{"cves": []}')[0], 401)
         self.assertEqual(self.ask("GET", "/healthz")[0], 200)
+
+    def test_a_refused_client_that_sends_a_lot_still_gets_the_answer(self):
+        url = f"http://127.0.0.1:{self.api.server_port}/api/v1/enrich"
+        for _ in range(20):
+            self.assertEqual(requests.post(url, b"x" * 500_000, timeout=5).status_code, 401)
 
 
 if __name__ == "__main__":

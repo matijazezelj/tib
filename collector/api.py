@@ -56,12 +56,16 @@ class Lookup:
         for key, feed in FEEDS.items():
             row = conn.execute("SELECT * FROM feed_meta WHERE feed = ?", (feed.name,)).fetchone()
             available = bool(row and row["entry_count"])
-            digest.update(f"{key}:{row['digest'] if available else None};".encode())
+            # Data loaded by a version before the digest was not checked the way it is now. It is served,
+            # but cannot rule a CVE out until the next good refresh.
+            checked = available and row["digest"] is not None
+            identity = None if not available else row["digest"] or f"unchecked since {row['last_synced']}"
+            digest.update(f"{key}:{identity};".encode())
             result[key] = {
                 "status": "unavailable" if not available
                           else "fresh" if feeds.is_fresh(feed, row, self.max_age, now) else "stale",
                 # A record without a usable CVE ID could be any CVE, so its feed cannot rule one out.
-                "complete": available and row["rejected"] == 0,
+                "complete": checked and row["rejected"] == 0,
                 "entries": row["entry_count"] if available else 0,
                 "version": (row["source_version"] or None) if available else None,
                 "published": row["source_published"] if available else None,
@@ -149,6 +153,7 @@ class Handler(BaseHTTPRequestHandler):
     token: str
     slots: threading.BoundedSemaphore
 
+    _unread: Optional[int] = 0  # bytes of the request body not read yet
     timeout = 15  # a client that stops talking must not hold a slot for longer
 
     def version_string(self):
@@ -161,7 +166,25 @@ class Handler(BaseHTTPRequestHandler):
         self._answer({"/healthz": self._healthz, "/readyz": self._readyz, "/api/v1/status": self._status})
 
     def do_POST(self):
+        self._unread = self._body_size()
         self._answer({"/api/v1/enrich": self._enrich})
+
+    def _body_size(self) -> Optional[int]:
+        length = self.headers.get("Content-Length", "")
+        return int(length) if length.isascii() and length.isdigit() and len(length) < 10 else None
+
+    def _discard_body(self) -> None:
+        """Read what a refused client is still sending. Closing on unread data can lose our answer."""
+        left, self._unread = self._unread or 0, 0
+        while 0 < left <= MAX_BODY:
+            chunk = self.rfile.read(min(left, 64 * 1024))
+            if not chunk:
+                return
+            left -= len(chunk)
+
+    def send_error(self, code, message=None, explain=None):
+        """What http.server refuses by itself: bad request lines, unknown methods."""
+        self._send(code, {"error": (message or "bad request").lower()}, {"Connection": "close"})
 
     def _answer(self, routes: dict) -> None:
         if not self.slots.acquire(blocking=False):
@@ -195,6 +218,7 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, status: int, body: dict, headers: Optional[dict] = None) -> None:
         data = json.dumps(body, ensure_ascii=False).encode("utf-8", "replace") + b"\n"
         try:
+            self._discard_body()
             self.send_response(status)
             for name, value in {"Content-Type": "application/json", "Content-Length": str(len(data)),
                                 "Cache-Control": "no-store", **(headers or {})}.items():
@@ -222,13 +246,14 @@ class Handler(BaseHTTPRequestHandler):
         return 200, self.lookup.enrich([cve])
 
     def _enrich(self):
-        length = self.headers.get("Content-Length", "")
-        if not (length.isascii() and length.isdigit()):
-            raise BadRequest(411, "a Content-Length is required")
-        if len(length) > 9 or int(length) > MAX_BODY:
+        size = self._unread
+        if size is None:
+            raise BadRequest(411, "a valid Content-Length is required")
+        if size > MAX_BODY:
             raise BadRequest(413, f"the body is larger than {MAX_BODY} bytes")
-        body = self.rfile.read(int(length))
-        if len(body) != int(length):
+        self._unread = 0
+        body = self.rfile.read(size)
+        if len(body) != size:
             raise BadRequest(400, "the body ended early")
         valid, invalid = parse_batch(body)
         return 200, self.lookup.enrich(valid) | {"invalid": invalid}
