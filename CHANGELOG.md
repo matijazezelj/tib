@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.1] — 2026-12-29
+
+A clearer dashboard. To upgrade, run `git pull` and `make up`. "EPSS Above 50%" can show a lower number than before, see below.
 
 ### Added
 - The KEV table shows whether a fix is available, from Trivy reports and from VIB. `tib_kev_match` has a new label `fix_available`
@@ -13,6 +15,7 @@
 
 ### Fixed
 - "Last Sync" and "Total KEV Catalog" said "No data" for a while after a fresh start, with the default range of 7 days
+- A unit test failed from 2026-12-29 12:00 UTC on, because it depended on the date. TIB itself was not affected
 
 ## [0.2.0] — 2026-12-29
 
