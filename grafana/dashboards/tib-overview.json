@@ -16,7 +16,7 @@
       "type": "stat",
       "title": "Known-exploited CVEs in Your Environment",
       "description": "CVEs from VIB and the import folder that are on the CISA Known Exploited Vulnerabilities catalog. Unknown means there is nothing to check yet, TIB could not read VIB or an imported file, or it has no KEV catalog yet. Run make status for details.",
-      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "gridPos": { "h": 4, "w": 5, "x": 0, "y": 0 },
       "options": {
         "reduceOptions": { "calcs": ["lastNotNull"] },
         "colorMode": "background",
@@ -55,7 +55,7 @@
       "type": "stat",
       "title": "Total KEV Catalog",
       "description": "Total CVEs in CISA KEV catalog",
-      "gridPos": { "h": 4, "w": 4, "x": 6, "y": 0 },
+      "gridPos": { "h": 4, "w": 4, "x": 5, "y": 0 },
       "options": {
         "reduceOptions": { "calcs": ["lastNotNull"] },
         "colorMode": "value",
@@ -88,7 +88,7 @@
       "type": "stat",
       "title": "High EPSS CVEs (>50%)",
       "description": "CVE and image pairs in your environment with >50% exploitation probability. Unknown means there is nothing to check yet, TIB could not read VIB or an imported file, or it has no EPSS scores yet.",
-      "gridPos": { "h": 4, "w": 4, "x": 10, "y": 0 },
+      "gridPos": { "h": 4, "w": 4, "x": 9, "y": 0 },
       "options": {
         "reduceOptions": { "calcs": ["lastNotNull"] },
         "colorMode": "background",
@@ -126,7 +126,7 @@
       "id": 4,
       "type": "stat",
       "title": "Last Sync",
-      "gridPos": { "h": 4, "w": 4, "x": 14, "y": 0 },
+      "gridPos": { "h": 4, "w": 3, "x": 13, "y": 0 },
       "options": {
         "reduceOptions": { "calcs": ["lastNotNull"] },
         "colorMode": "value",
@@ -160,7 +160,7 @@
       "type": "stat",
       "title": "Feed Status",
       "description": "Stale means the feed could not be confirmed recently, or the source stopped publishing. The numbers here are then based on old data.",
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
       "options": {
         "reduceOptions": { "calcs": ["lastNotNull"] },
         "colorMode": "background",
@@ -188,6 +188,46 @@
           "expr": "last_over_time(tib_feed_fresh[8h])",
           "instant": true,
           "legendFormat": "{{feed}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "stat",
+      "title": "Oldest Import",
+      "description": "Age of the oldest file in the import folder. Files do not expire: an old report keeps counting until you replace or remove it.",
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 0,
+          "noValue": "None",
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "text", "value": null },
+              { "color": "orange", "value": 604800 },
+              { "color": "red", "value": 2592000 }
+            ]
+          }
+        }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "tib-vm" },
+          "expr": "time() - (last_over_time(tib_import_oldest_file_timestamp_seconds[8h]) and tlast_over_time(tib_import_oldest_file_timestamp_seconds[8h]) >= scalar(tlast_over_time(tib_kev_total[8h])))",
+          "instant": true,
+          "legendFormat": "Age",
           "refId": "A"
         }
       ]
@@ -405,5 +445,5 @@
   ],
   "templating": { "list": [] },
   "annotations": { "list": [] },
-  "links": []
+  "links": [{"type": "dashboards", "tags": ["tib"], "title": "TIB", "asDropdown": false, "includeVars": false, "keepTime": false, "targetBlank": false, "icon": "external link", "tooltip": "", "url": ""}]
 }

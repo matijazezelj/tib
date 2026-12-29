@@ -130,9 +130,9 @@ def vib_scan(findings, clean=(), gone=(), images=None, age=60):
 
 
 def panels():
-    """Panel title -> its queries, from the dashboard that ships."""
-    dashboard = json.loads((ROOT / "grafana/dashboards/tib-overview.json").read_text())
-    return {p["title"]: [t["expr"] for t in p["targets"]] for p in dashboard["panels"]}
+    """Panel title -> its queries, from the dashboards that ship."""
+    boards = [json.loads(path.read_text()) for path in sorted((ROOT / "grafana/dashboards").glob("*.json"))]
+    return {p["title"]: [t["expr"] for t in p["targets"]] for board in boards for p in board["panels"]}
 
 
 def panel(title, index=0):
@@ -286,6 +286,26 @@ def check_new_kev_entry(stack):
     expect("EPSS rises", changes["epss"], [{"cve": "CVE-2099-0002", "before": 0.2, "score": 0.7}])
     if "CVE-2099-0004" not in cli("changes", "3650"):
         raise Failed("make changes does not show the new KEV entry")
+
+
+def check_feeds_dashboard(stack):
+    print("== The dashboard about the feeds themselves", flush=True)
+    for title, expected in (("KEV Entries", 4), ("Used in Ransomware", 1), ("CVEs With EPSS Score", 5), ("EPSS of 50% or More", 3)):
+        expect_value(title, expected)
+    for title, index, label, expected in (
+        ("Vendors With the Most KEV Entries", 0, "vendor", {"Example": 3, 'Example "Quoted" Vendor': 1}),
+        ("CVEs per EPSS Score Range", 0, "score", {"0-1%": 2}),
+        ("CVEs per EPSS Score Range", 3, "score", {"50-90%": 2}),
+        ("CVEs per EPSS Score Range", 4, "score", {"90-100%": 1}),
+        ("Newest KEV Entries", 0, "cve_id", {f"CVE-2099-000{i}": 1796083200000 for i in (1, 2, 3, 4)}),
+        ("Biggest EPSS Rises, Last 7 Days", 0, "cve_id", {"CVE-2099-0002": 0.2}),
+        ("Biggest EPSS Rises, Last 7 Days", 1, "cve_id", {"CVE-2099-0002": 0.7}),
+        ("Feed Health", 0, "feed", {"cisa-kev": 1, "epss": 1}),
+        ("Feed Health", 1, "feed", {"cisa-kev": 1, "epss": 1}),
+    ):
+        def check():
+            expect(title, {r["metric"][label]: float(r["value"][1]) for r in panel(title, index)}, expected)
+        eventually("dashboard", check)
 
 
 def check_unreachable(stack):
@@ -446,7 +466,7 @@ def main():
         eventually("VictoriaMetrics", lambda: http(f"{VM}/health"))
         eventually("Grafana", lambda: http(f"{GRAFANA}/api/health"), 120)
         for check in (check_api_before_first_sync, check_no_scan_yet, check_api, check_matches, check_broken_feed, check_new_kev_entry,
-                      check_unreachable, check_failed_image, check_no_images, check_clean, check_imports,
+                      check_feeds_dashboard, check_unreachable, check_failed_image, check_no_images, check_clean, check_imports,
                       check_lockdown, check_backup):
             check(stack)
         check_service(stack)

@@ -22,6 +22,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 import api
+import catalog
 import feeds
 import history
 import imports
@@ -224,7 +225,11 @@ def push_metrics(conn: sqlite3.Connection, vib: VibData, reports: Sequence[impor
     kev_total = conn.execute("SELECT COUNT(*) FROM kev").fetchone()[0]
     lines.append(f"tib_kev_total {kev_total} {ts}")
 
-    since = datetime.now(timezone.utc) - timedelta(days=7)
+    now = datetime.now(timezone.utc)
+    for name, labels, value in catalog.metrics(conn, now):
+        inside = ",".join(f'{key}="{_safe_label(text)}"' for key, text in labels.items())
+        lines.append(f"{name}{{{inside}}} {value} {ts}")
+    since = now - timedelta(days=7)
     for change, count in history.count_kev_changes(conn, since).items():
         lines.append(f'tib_kev_changes_7d{{change="{change}"}} {count} {ts}')
 
