@@ -1,4 +1,4 @@
-.PHONY: up down restart logs build clean sync-now test smoke
+.PHONY: up down restart logs build clean sync-now refresh lookup status test smoke
 
 up:
 	docker compose up -d
@@ -15,8 +15,16 @@ build:
 logs:
 	docker compose logs -f
 
-sync-now:
+sync-now refresh:
 	docker exec tib-collector python /app/collector.py --once
+
+# make lookup CVE=CVE-2021-44228, or several: CVE="CVE-2021-44228 CVE-2023-4863"
+lookup:
+	@docker exec tib-collector python /app/cli.py lookup $(CVE)
+
+# How fresh the feeds are, and what was read from the import folder
+status:
+	@docker exec tib-collector python /app/cli.py status
 
 clean:
 	docker compose down -v --rmi local

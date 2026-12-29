@@ -142,13 +142,13 @@ def panel(title, index=0):
                  {"Authorization": f"Basic {auth}"})
 
 
-def expect_value(title, expected, index=0):
+def expect_value(title, expected, index=0, seconds=60):
     def check():
         rows = panel(title, index)
         got = [float(r["value"][1]) for r in rows]
         if len(got) != 1 or abs(got[0] - expected) > 1e-6:
             raise Failed(f"expected {expected}, got {got or 'no data'}")
-    eventually(f"panel {title!r}", check)
+    eventually(f"panel {title!r}", check, seconds)
 
 
 def expect_cves(title, expected):
@@ -313,6 +313,37 @@ def check_clean(stack):
     expect_cves(KEV_TABLE, [])
 
 
+def check_imports(stack):
+    print("== Without VIB: files in the import folder", flush=True)
+    # The service itself has to notice the files, and it has no VIB configured.
+    folder = stack.feeds / "imports"
+    trivy = {"SchemaVersion": 2, "ArtifactName": "shop:1", "Results": [{"Vulnerabilities": [
+        {"VulnerabilityID": "CVE-2099-0001", "Severity": "CRITICAL"}, {"VulnerabilityID": "GHSA-x", "Severity": "LOW"}]}]}
+    (folder / "shop.json").write_text(json.dumps(trivy))
+    (folder / "todo.txt").write_text("# from the audit\nCVE-2099-0002, mail server\n")
+    expect_value(HEADLINE, 2, seconds=90)
+    expect_value(HIGH_EPSS, 2)
+    expect_cves(KEV_TABLE, [("CVE-2099-0001", "shop:1"), ("CVE-2099-0002", "todo.txt")])
+
+    print("== One of the files is damaged", flush=True)
+    (folder / "shop.json").write_text("{")
+    stack.sync(vib_url="")
+    expect_value(HEADLINE, UNKNOWN)
+    expect_value(HIGH_EPSS, UNKNOWN)
+    expect_cves(KEV_TABLE, [("CVE-2099-0002", "todo.txt")])
+    status = cli("status")
+    if "shop.json: NOT USED: not valid JSON" not in status or "todo.txt: 1 CVEs" not in status:
+        raise Failed(f"unexpected status output:\n{status}")
+    found = cli("lookup", "cve-2099-0001")
+    if "Known exploited (KEV):  yes" not in found or "91.00%" not in found:
+        raise Failed(f"unexpected lookup output:\n{found}")
+
+
+def cli(*args):
+    return subprocess.run(["docker", "exec", "tib-collector", "python", "/app/cli.py", *args],
+                          check=True, capture_output=True, text=True).stdout
+
+
 def check_service(stack):
     print("== The long-running collector stays up", flush=True)
     state = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}} {{.RestartCount}}", "tib-collector"],
@@ -337,6 +368,7 @@ def main():
     # Inside the repo: Docker may not share the system temp directory.
     feeds = Path(tempfile.mkdtemp(prefix=".smoke-feeds-", dir=ROOT))
     feeds.chmod(0o755)
+    (feeds / "imports").mkdir()
     stack = Stack(feeds)
     try:
         stack.publish("kev.json", (FIXTURES / "kev.json").read_bytes())
@@ -345,7 +377,7 @@ def main():
         eventually("VictoriaMetrics", lambda: http(f"{VM}/health"))
         eventually("Grafana", lambda: http(f"{GRAFANA}/api/health"), 120)
         for check in (check_api_before_first_sync, check_no_scan_yet, check_api, check_matches, check_broken_feed, check_new_kev_entry,
-                      check_unreachable, check_failed_image, check_no_images, check_clean):
+                      check_unreachable, check_failed_image, check_no_images, check_clean, check_imports):
             check(stack)
         check_service(stack)
     except (Failed, subprocess.CalledProcessError) as e:

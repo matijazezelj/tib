@@ -14,7 +14,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import NamedTuple, Optional
+from typing import NamedTuple, Optional, Sequence
 
 import requests
 import schedule
@@ -23,6 +23,7 @@ from urllib3.util.retry import Retry
 
 import api
 import feeds
+import imports
 import storage
 
 logging.basicConfig(
@@ -40,6 +41,7 @@ VICTORIAMETRICS_URL = os.environ.get("VICTORIAMETRICS_URL", "http://tib-victoria
 VIB_VICTORIAMETRICS_URL = os.environ.get("VIB_VICTORIAMETRICS_URL", "")
 SYNC_ON_STARTUP = os.environ.get("SYNC_ON_STARTUP", "true").lower() == "true"
 DB_PATH = Path(os.environ.get("DB_PATH", "/data/tib.db"))
+IMPORT_DIR = Path(os.environ.get("IMPORT_DIR", "/imports"))
 
 
 def _number(name: str, default: float) -> float:
@@ -201,11 +203,21 @@ def _feed_lines(conn: sqlite3.Connection, ts: int) -> list[str]:
     return lines
 
 
-def push_metrics(conn: sqlite3.Connection, vib: VibData) -> None:
+def _import_lines(reports: list[imports.Report], ts: int) -> list[str]:
+    failed = sum(1 for r in reports if r.error)
+    lines = [f'tib_import_files{{result="ok"}} {len(reports) - failed} {ts}',
+             f'tib_import_files{{result="failed"}} {failed} {ts}']
+    if len(reports) > failed:
+        oldest = min(r.modified for r in reports if not r.error)
+        lines.append(f"tib_import_oldest_file_timestamp_seconds {oldest:.0f} {ts}")
+    return lines
+
+
+def push_metrics(conn: sqlite3.Connection, vib: VibData, reports: Sequence[imports.Report] = ()) -> None:
     lines = []
     ts = _ts_ms()
-
     lines += _feed_lines(conn, ts)
+    lines += _import_lines(list(reports), ts)
 
     kev_total = conn.execute("SELECT COUNT(*) FROM kev").fetchone()[0]
     lines.append(f"tib_kev_total {kev_total} {ts}")
@@ -215,18 +227,23 @@ def push_metrics(conn: sqlite3.Connection, vib: VibData) -> None:
         lines.append(f"tib_vib_up {0 if vib.cves is None else 1} {ts}")
     if vib.last_scan is not None:
         lines.append(f"tib_vib_last_scan_timestamp {vib.last_scan} {ts}")
+    if vib.cves is not None:
+        # How many CVE rows VIB reported: 0 means it has no findings.
+        lines.append(f"tib_vib_cve_rows_correlated {len(vib.cves)} {ts}")
 
-    # Without VIB's findings there is nothing to count, and a 0 would read as "you are clean".
-    if vib.cves is None:
-        _push_lines(lines)
-        return
+    # The totals need every source: with one missing they would be too low, and a 0 would read as
+    # "you are clean". The matches that are known are still reported one by one.
+    sources = [vib.cves is not None] if VIB_VICTORIAMETRICS_URL else []
+    sources += [not r.error for r in reports]
+    known = bool(sources) and all(sources)
+    lines.append(f"tib_exposure_known {int(known)} {ts}")
 
-    vib_cves = vib.cves
-    affected = sorted(
-        {(c["cve_id"], c["image"], c["severity"]) for c in vib_cves if c["cve_id"]}
-    )
+    affected = {(c["cve_id"], c["image"], c["severity"]) for c in vib.cves or () if c["cve_id"]}
+    for report in reports:
+        affected |= report.findings
+    affected = sorted(affected)
 
-    # Cross-reference: which VIB CVEs are in KEV?
+    # Cross-reference: which of these CVEs are in KEV?
     kev_matches = 0
     kev_cves: set[str] = set()
     kev_images: set[str] = set()
@@ -272,16 +289,15 @@ def push_metrics(conn: sqlite3.Connection, vib: VibData) -> None:
     # known-exploited CVEs do I have" nor "how many images are affected" -- and the
     # README did not say which. Export both questions explicitly.
     # Before the first KEV sync, "no match" only means there was nothing to compare with.
-    if kev_total:
+    if known and kev_total:
         lines.append(f"tib_kev_matches_in_environment {kev_matches} {ts}")
         lines.append(f"tib_kev_distinct_cves {len(kev_cves)} {ts}")
         lines.append(f"tib_kev_affected_images {len(kev_images)} {ts}")
-    # How many CVE rows this correlation used: 0 means VIB reported no findings.
-    lines.append(f"tib_vib_cve_rows_correlated {len(vib_cves)} {ts}")
     _push_lines(lines)
     logger.info(
-        "Metrics pushed — KEV: %d match rows, %d distinct CVEs, %d affected images (from %d VIB CVE rows)",
-        kev_matches, len(kev_cves), len(kev_images), len(vib_cves),
+        "Metrics pushed — KEV: %d match rows, %d distinct CVEs, %d affected images (from %d findings)%s",
+        kev_matches, len(kev_cves), len(kev_images), len(affected),
+        "" if known else " — totals not reported, not every source is known",
     )
 
 
@@ -315,9 +331,17 @@ def run_sync(conn: sqlite3.Connection, due: list[feeds.Feed]) -> None:
     elif VIB_VICTORIAMETRICS_URL:
         logger.warning("VIB's findings are unknown — exposure is not reported")
     else:
-        logger.info("VIB not configured — skipping correlation")
+        logger.info("VIB not configured")
 
-    push_metrics(conn, vib)
+    reports = imports.read(IMPORT_DIR)
+    for report in reports:
+        if report.error:
+            logger.error("Import folder: cannot use %r: %s", report.file, report.error)
+        else:
+            logger.info("Import folder: %r has %d findings, %d entries without a CVE ID left out",
+                        report.file, len(report.findings), report.skipped)
+
+    push_metrics(conn, vib, reports)
     logger.info("─── TIB sync complete ───")
 
 
@@ -372,11 +396,18 @@ def main() -> None:
         logger.info("Every %gh: %s", hours, ", ".join([f.name for f in due] + ["exposure"]))
         schedule.every(hours).hours.do(_guarded_sync, conn, due)
 
+    seen = imports.signature(IMPORT_DIR)
     if SYNC_ON_STARTUP and not _shutdown.is_set():
         _guarded_sync(conn, list(FEEDS))
 
     while not _shutdown.wait(30):
         schedule.run_pending()
+        # A file dropped in the import folder should not have to wait for the next sync.
+        current = imports.signature(IMPORT_DIR)
+        if current != seen:
+            logger.info("The import folder changed")
+            seen = current
+            _guarded_sync(conn, [])
     server.shutdown()
     logger.info("Shutdown signal received, exiting.")
 

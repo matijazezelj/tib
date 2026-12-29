@@ -1,0 +1,16 @@
+# Imports
+
+Put files here to check them against CISA KEV and EPSS, with or without VIB. Subfolders are not read.
+
+| File | Contents |
+|---|---|
+| `*.txt`, `*.csv` | CVE IDs, anywhere in the text. Lines starting with `#` are ignored |
+| `*.json` | A Trivy report: `trivy image --format json --output imports/nginx.json nginx:1.25.1` |
+
+TIB notices a change within a minute. In the dashboard, a Trivy report appears under the name of what it scanned, and a list under its file name. `make status` shows how each file was read.
+
+A file stays in the count until you remove or replace it, so an old report keeps reporting old findings.
+
+If TIB cannot read a file, the dashboard shows "Unknown" instead of a count that leaves that file out.
+
+Git ignores everything in this folder except this page.

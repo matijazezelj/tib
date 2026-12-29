@@ -6,6 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import collector  # noqa: E402
+import imports  # noqa: E402
 import requests  # noqa: E402
 import storage  # noqa: E402
 
@@ -22,11 +23,11 @@ def make_db(kev_ids):
     return conn
 
 
-def push(conn, vib, url="http://vib"):
+def push(conn, vib, url="http://vib", reports=()):
     pushed = []
     with mock.patch.object(collector, "_push_lines", side_effect=lambda ls: pushed.extend(ls)), \
          mock.patch.object(collector, "VIB_VICTORIAMETRICS_URL", url):
-        collector.push_metrics(conn, vib)
+        collector.push_metrics(conn, vib, reports)
     return {line.rsplit(" ", 2)[0]: float(line.rsplit(" ", 2)[1]) for line in pushed}
 
 
@@ -98,6 +99,34 @@ class TestKevCounts(unittest.TestCase):
         m = run(make_db([]), [row("CVE-1", "a")])
         for k in EXPOSURE:
             self.assertNotIn(k, m)
+
+
+class TestSources(unittest.TestCase):
+    good = imports.Report("a.txt", frozenset({("CVE-1", "a.txt", "UNKNOWN"), ("CVE-2", "a.txt", "UNKNOWN")}), modified=5)
+    bad = imports.Report("b.json", error="not valid JSON")
+
+    def test_imports_without_vib(self):
+        m = push(make_db(["CVE-1"]), collector.VibData(None), url="", reports=[self.good])
+        self.assertEqual((m["tib_kev_distinct_cves"], m["tib_exposure_known"]), (1, 1))
+        self.assertEqual(m["tib_import_oldest_file_timestamp_seconds"], 5)
+
+    def test_vib_and_imports_together(self):
+        m = push(make_db(["CVE-1"]), collector.VibData([row("CVE-1", "img")], 1.0), reports=[self.good])
+        self.assertEqual((m["tib_kev_distinct_cves"], m["tib_kev_affected_images"]), (1, 2))
+        self.assertEqual(m["tib_vib_cve_rows_correlated"], 1)
+
+    def test_totals_need_every_source_but_known_matches_are_listed(self):
+        for vib, reports in ((collector.VibData(None), [self.good]),
+                             (collector.VibData([row("CVE-1", "img")], 1.0), [self.bad])):
+            with self.subTest(reports=reports):
+                m = push(make_db(["CVE-1"]), vib, reports=reports)
+                self.assertFalse([k for k in EXPOSURE if k in m])
+                self.assertEqual(m["tib_exposure_known"], 0)
+                self.assertEqual(len([k for k in m if k.startswith("tib_kev_match{")]), 1)
+
+    def test_no_source_at_all(self):
+        m = push(make_db(["CVE-1"]), collector.VibData(None), url="")
+        self.assertEqual(m["tib_exposure_known"], 0)
 
 
 class FakeVib:
