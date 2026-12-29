@@ -1,4 +1,5 @@
-"""Commands for people: `python cli.py lookup CVE-2021-44228` and `python cli.py status`."""
+"""Commands for people: `python cli.py lookup CVE-2021-44228` `python cli.py status`
+and `python cli.py changes 7`."""
 
 import sys
 from datetime import datetime, timezone
@@ -50,15 +51,47 @@ def lookup(source: api.Lookup, names: list[str]) -> int:
             for label, value in (("What", kev["name"]), ("Added", kev["date_added"]),
                                  ("Due for US agencies", kev["due_date"]), ("Ransomware use", kev["ransomware"])):
                 print(f"    {label + ':':<21} {_clean(value or '-')}")
+        elif kev["removed"]:
+            print(f"    Removed by CISA:      {kev['removed'][:10]}")
         if epss["scored"]:
             rank = "" if epss["percentile"] is None else f", higher than {epss['percentile'] * 100:.1f}% of CVEs"
             print(f"  Exploitation in the next 30 days (EPSS):  {epss['score'] * 100:.2f}%{rank}")
+            earlier = [f"{score * 100:.2f}% {window[:-1]} days ago" if window != "1d" else f"{score * 100:.2f}% yesterday"
+                       for window, score in epss["earlier"].items() if score is not None]
+            if earlier:
+                print(f"    Before:               {', '.join(earlier)}")
         else:
             print(f"  Exploitation in the next 30 days (EPSS):  {'no score' if epss['scored'] is False else 'unknown'}")
         print()
     if any(f["status"] != "fresh" or not f["complete"] for f in answer["feeds"].values()):
         print("Careful, the data is not fresh and complete:")
         print("\n".join("  " + line for line in _feed_lines(answer["feeds"])))
+    return 0
+
+
+def changes(source: api.Lookup, days: str) -> int:
+    try:
+        answer = source.changes(api.parse_days(f"days={days}"))
+    except api.BadRequest as e:
+        print(f"{e}. Usage: make changes DAYS=7", file=sys.stderr)
+        return 2
+    print(f"CISA KEV, last {days} days")
+    words = {"added": "added", "removed": "REMOVED", "ransomware": "ransomware use"}
+    for item in answer["kev"]:
+        detail = f": {item['old']} -> {item['new']}" if item["change"] == "ransomware" else ""
+        print(_clean(f"  {item['at'][:10]}  {item['cve']:<17} {words[item['change']]}{detail}  {item['name'] or ''}"))
+    if not answer["kev"]:
+        print("  no changes")
+    print(f"\nBiggest EPSS rises, last {days} days")
+    for item in answer["epss"]:
+        before = "no score" if item["before"] is None else f"{item['before'] * 100:.1f}%"
+        print(f"  {item['cve']:<17} {before:>8} -> {item['score'] * 100:.1f}%")
+    if not answer["epss"]:
+        print("  none")
+    for key, feed in answer["feeds"].items():
+        since = feed["history_since"]
+        if not since or since > answer["since"]:
+            print(f"\nTIB has followed {key.upper()} since {since[:10] if since else 'its next sync'}, so older changes are missing.")
     return 0
 
 
@@ -88,7 +121,9 @@ def main(args: list[str]) -> int:
         return lookup(source, args[1:])
     if args == ["status"]:
         return status(source, imports.read(collector.IMPORT_DIR), imports.subfolders(collector.IMPORT_DIR))
-    print("Usage: cli.py lookup CVE... | cli.py status", file=sys.stderr)
+    if args[:1] == ["changes"] and len(args) <= 2:
+        return changes(source, args[1] if len(args) == 2 else "7")
+    print("Usage: cli.py lookup CVE... | cli.py status | cli.py changes [DAYS]", file=sys.stderr)
     return 2
 
 

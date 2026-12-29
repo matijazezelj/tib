@@ -310,6 +310,18 @@ class TestFreshness(FeedCase):
         self.assertNotIn('tib_feed_entries_total{feed="epss"}', lines)
 
 
+class TestSettings(unittest.TestCase):
+    def test_numbers(self):
+        for value, expected in (("", 90), (" 30 ", 30), ("0", None), ("-1", None), ("nan", None), ("inf", None),
+                                ("x", None), ("3651", None)):
+            with self.subTest(value), mock.patch.dict(os.environ, {"N": value}), \
+                 mock.patch.object(collector.logger, "error"):
+                if expected is None:
+                    self.assertRaises(SystemExit, collector._number, "N", 90, 3650)
+                else:
+                    self.assertEqual(collector._number("N", 90, 3650), expected)
+
+
 class TestSchedule(unittest.TestCase):
     def test_each_feed_has_its_own_interval(self):
         with mock.patch.object(collector, "SYNC_INTERVAL_HOURS", 6), \

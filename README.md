@@ -60,6 +60,7 @@ Open **http://localhost:3002** — login `admin` / your `GRAFANA_ADMIN_PASSWORD`
 | `KEV_INTERVAL_HOURS`, `EPSS_INTERVAL_HOURS` | `SYNC_INTERVAL_HOURS` | Refresh one feed on its own schedule |
 | `FEED_MAX_AGE_HOURS` | `48` | Call a feed stale when it has not been confirmed for this long |
 | `FEED_MAX_SHRINK_PERCENT` | `10` | Refuse a feed that suddenly lost more than this share of its entries |
+| `EPSS_HISTORY_DAYS` | `90` | How long to remember old EPSS scores, up to 3650. KEV changes are kept for good |
 | `SYNC_ON_STARTUP` | `true` | Sync feeds immediately on start |
 | `KEV_FEED_URL`, `EPSS_FEED_URL` | the public feeds | Fetch the feeds from an internal mirror instead |
 | `TIB_API_TOKEN` | — | Token for the [API](docs/api.md), at least 16 characters |
@@ -116,6 +117,12 @@ Otherwise TIB keeps the last good data, sets `tib_feed_up` to 0 and tries again 
 
 A feed is **stale** (`tib_feed_fresh` is 0) when it has not been confirmed for `FEED_MAX_AGE_HOURS`, or when the EPSS scores themselves are more than 72 hours old.
 
+### History
+
+TIB remembers what changes from the day you start it: entries added to and removed from KEV, changes to CISA's ransomware flag, and earlier EPSS scores. It does not fill in what happened before that, or while it was off. `make changes` shows the last days, and `make lookup` how a CVE's score moved.
+
+Expect about 15 MB of disk per month of EPSS history. That was measured on December 2026, when most scores were recalculated on one day.
+
 ### When TIB cannot tell
 
 A failed check is not a clean result. TIB leaves out the `tib_kev_*` environment metrics, and the dashboard shows **Unknown** instead of 0, when:
@@ -140,6 +147,7 @@ An image that VIB failed to scan, or on a host that was offline, keeps the findi
 | `tib_kev_affected_images` | — | Distinct images containing at least one KEV-listed CVE |
 | `tib_kev_matches_in_environment` | — | Number of `tib_kev_match` rows (one per CVE x image x severity). Kept for compatibility; prefer the two above |
 | `tib_vib_cve_rows_correlated` | — | How many VIB CVE rows the last correlation read. `0` means VIB reported no findings |
+| `tib_kev_changes_7d` | `change` | KEV entries `added`, `removed` or with a changed `ransomware` flag in the last 7 days |
 | `tib_exposure_known` | — | 1 when every source could be read, so the totals are complete |
 | `tib_import_files` | `result` | Files in the import folder, by `ok` and `failed` |
 | `tib_import_oldest_file_timestamp_seconds` | — | When the oldest imported file was last written |
@@ -168,6 +176,7 @@ make down        # stop
 make logs        # follow all container logs
 make refresh     # sync now. The dashboard follows about 30 seconds later
 make lookup CVE=CVE-2021-44228   # what KEV and EPSS say about a CVE
+make changes     # new in KEV and the biggest EPSS rises, last 7 days. Or: make changes DAYS=30
 make status      # how fresh the feeds are, and what was imported
 make build       # rebuild collector image
 make clean       # stop and delete all volumes

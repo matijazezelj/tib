@@ -56,9 +56,11 @@ class TestLookup(ApiCase):
         listed = body["results"]["CVE-2099-0001"]
         self.assertEqual((listed["kev"]["listed"], listed["kev"]["due_date"], listed["kev"]["cwes"]), (True, None, ["CWE-78"]))
         # A score of 0 is a score.
-        self.assertEqual(listed["epss"], {"scored": True, "score": 0.0, "percentile": 0.5})
+        self.assertEqual(listed["epss"], {"scored": True, "score": 0.0, "percentile": 0.5,
+                                          "earlier": dict.fromkeys(("1d", "7d", "30d"))})
         self.assertEqual(body["results"]["CVE-2099-0003"],
-                         {"kev": {"listed": False}, "epss": {"scored": False, "score": None, "percentile": None}})
+                         {"kev": {"listed": False, "removed": None},
+                          "epss": {"scored": False, "score": None, "percentile": None, "earlier": None}})
         self.assertEqual({k: (f["status"], f["complete"]) for k, f in body["feeds"].items()},
                          {"kev": ("fresh", True), "epss": ("fresh", True)})
 
@@ -73,7 +75,7 @@ class TestLookup(ApiCase):
             load()
             body = self.enrich(["CVE-2099-9999", "CVE-2099-0001"])[1]
             self.assertEqual((body["feeds"]["kev"]["status"], body["feeds"]["kev"]["complete"]), (status, False))
-            self.assertEqual(body["results"]["CVE-2099-9999"]["kev"], {"listed": listed})
+            self.assertEqual(body["results"]["CVE-2099-9999"]["kev"], {"listed": listed, "removed": None})
         self.assertTrue(body["results"]["CVE-2099-0001"]["kev"]["listed"])
 
     def test_data_from_before_an_upgrade_rules_nothing_out(self):
@@ -138,6 +140,9 @@ class TestRequests(ApiCase):
         for expected, method, path, body in (
             (404, "GET", "/", None),
             (404, "GET", "/api/v1/enrich", None),
+            (400, "GET", "/api/v1/changes?days=0", None),
+            (400, "GET", "/api/v1/changes?days=1&days=2", None),
+            (400, "GET", "/api/v1/changes?days=x", None),
             (404, "POST", "/api/v1/status", "{}"),
             (400, "GET", "/api/v1/cves/../status", None),
             (400, "GET", "/api/v1/cves/CVE-2099-0001'--", None),

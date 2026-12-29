@@ -197,7 +197,7 @@ def check_api_before_first_sync(stack):
     eventually("API", lambda: http(f"{API}/healthz"))
     expect("readiness", ask("/readyz")[0], 503)
     status, body = ask("/api/v1/cves/CVE-2099-0001")
-    expect("lookup", (status, body["results"]["CVE-2099-0001"]["kev"]), (200, {"listed": None}))
+    expect("lookup", (status, body["results"]["CVE-2099-0001"]["kev"]), (200, {"listed": None, "removed": None}))
     without_token = subprocess.run(
         ["docker", "compose", "--project-directory", str(ROOT), "--env-file", os.devnull, "-f",
          str(ROOT / "docker-compose.yml"), "-f", str(ROOT / "docker-compose.api.yml"), "config", "-q"],
@@ -281,6 +281,11 @@ def check_new_kev_entry(stack):
     stack.sync()
     expect_feeds({"cisa-kev": 1, "epss": 1}, {"cisa-kev": 1, "epss": 1})
     expect_value(HEADLINE, 3)
+    changes = ask("/api/v1/changes?days=3650")[1]
+    expect("KEV changes", [(c["cve"], c["change"]) for c in changes["kev"]], [("CVE-2099-0004", "added")])
+    expect("EPSS rises", changes["epss"], [{"cve": "CVE-2099-0002", "before": 0.2, "score": 0.7}])
+    if "CVE-2099-0004" not in cli("changes", "3650"):
+        raise Failed("make changes does not show the new KEV entry")
 
 
 def check_unreachable(stack):
