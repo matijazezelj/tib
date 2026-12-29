@@ -160,8 +160,8 @@ def expect_cves(title, expected):
 
 
 UNKNOWN = -1  # what the tiles map to "Unknown"
-HEADLINE = "Known-exploited CVEs in Your Environment"
-HIGH_EPSS = "High EPSS CVEs (>50%)"
+HEADLINE = "Your Known-exploited CVEs"
+HIGH_EPSS = "EPSS Above 50%"
 KEV_TABLE = "KEV Matches — Active Exploitation in Your Environment"
 EPSS_TABLE = "Top CVEs by EPSS Score"
 
@@ -270,13 +270,15 @@ def check_broken_feed(stack):
     expect_value("Total KEV Catalog", 3)
     expect_value(HEADLINE, 2)
     expect_value(HIGH_EPSS, 4)
+    expect("last try", {r["metric"]["feed"]: r["value"][1] for r in panel("Feed Health", 1)}, {"cisa-kev": "0", "epss": "1"})
 
 
 def check_new_kev_entry(stack):
     print("== KEV is back and lists a CVE that VIB already found", flush=True)
     catalog = json.loads((FIXTURES / "kev.json").read_text())
     catalog["vulnerabilities"].append(catalog["vulnerabilities"][1] | {"cveID": "CVE-2099-0004"})
-    catalog |= {"count": 4, "catalogVersion": "2026.12.02", "dateReleased": "2026-12-02T12:00:00.0000Z"}
+    catalog |= {"count": 4, "catalogVersion": "2026.12.02",
+                "dateReleased": time.strftime("%Y-%m-%dT%H:%M:%S.0000Z", time.gmtime())}
     stack.publish("kev.json", json.dumps(catalog).encode())
     stack.sync()
     expect_feeds({"cisa-kev": 1, "epss": 1}, {"cisa-kev": 1, "epss": 1})
@@ -300,6 +302,7 @@ def check_feeds_dashboard(stack):
         ("Newest KEV Entries", 0, "cve_id", {f"CVE-2099-000{i}": 1796083200000 for i in (1, 2, 3, 4)}),
         ("Biggest EPSS Rises, Last 7 Days", 0, "cve_id", {"CVE-2099-0002": 0.2}),
         ("Biggest EPSS Rises, Last 7 Days", 1, "cve_id", {"CVE-2099-0002": 0.7}),
+        ("KEV Changes, Last 7 Days", 0, "change", {"added": 1, "removed": 0, "ransomware": 0}),
         ("Feed Health", 0, "feed", {"cisa-kev": 1, "epss": 1}),
         ("Feed Health", 1, "feed", {"cisa-kev": 1, "epss": 1}),
     ):

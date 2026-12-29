@@ -14,7 +14,7 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Known-exploited CVEs in Your Environment",
+      "title": "Your Known-exploited CVEs",
       "description": "CVEs from VIB and the import folder that are on the CISA Known Exploited Vulnerabilities catalog. Unknown means there is nothing to check yet, TIB could not read VIB or an imported file, or it has no KEV catalog yet. Run make status for details.",
       "gridPos": { "h": 4, "w": 5, "x": 0, "y": 0 },
       "options": {
@@ -86,7 +86,7 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "High EPSS CVEs (>50%)",
+      "title": "EPSS Above 50%",
       "description": "CVE and image pairs in your environment with >50% exploitation probability. Unknown means there is nothing to check yet, TIB could not read VIB or an imported file, or it has no EPSS scores yet.",
       "gridPos": { "h": 4, "w": 4, "x": 9, "y": 0 },
       "options": {
@@ -137,7 +137,7 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "dateTimeAsLocal",
+          "unit": "dateTimeFromNow",
           "color": { "mode": "fixed", "fixedColor": "text" },
           "thresholds": {
             "mode": "absolute",

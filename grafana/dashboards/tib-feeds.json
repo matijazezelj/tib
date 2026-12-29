@@ -602,7 +602,7 @@
       "id": 9,
       "type": "table",
       "title": "Biggest EPSS Rises, Last 7 Days",
-      "description": "Scores that went up by 5 percentage points or more since TIB saw them 7 days ago. Needs history, so it is empty at first.",
+      "description": "Scores that went up by 5 percentage points or more since 7 days ago, or since TIB started if that is later. Empty until TIB has seen a second EPSS release.",
       "gridPos": {
         "h": 9,
         "w": 12,
@@ -629,7 +629,7 @@
           "custom": {
             "align": "left"
           },
-          "noValue": "no score"
+          "noValue": "No rises seen yet"
         },
         "overrides": [
           {
@@ -742,7 +742,7 @@
       "title": "Feed Health",
       "description": "Confirmed: when TIB last checked that it has the current data. Published: when the source released that data.",
       "gridPos": {
-        "h": 9,
+        "h": 5,
         "w": 12,
         "x": 12,
         "y": 22
@@ -934,6 +934,58 @@
           "format": "table"
         }
       ]
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "KEV Changes, Last 7 Days",
+      "description": "Changes that TIB saw itself: entries added, entries CISA removed, and entries whose ransomware flag changed",
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 12,
+        "y": 27
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "tib-vm"
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value_and_name",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "Unknown",
+          "unit": "locale"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "tib-vm"
+          },
+          "expr": "last_over_time(tib_kev_changes_7d[8h]) and tlast_over_time(tib_kev_changes_7d[8h]) >= scalar(tlast_over_time(tib_kev_total[8h]))",
+          "instant": true,
+          "legendFormat": "{{change}}",
+          "refId": "A"
+        }
+      ]
     }
-  ]
+  ],
+  "timezone": "utc"
 }
