@@ -113,7 +113,7 @@ class TestLookup(ApiCase):
     def test_ready_only_with_both_feeds(self):
         self.assertEqual(self.ask("GET", "/healthz")[0], 200)
         self.assertEqual(self.ask("GET", "/readyz")[0], 503)
-        self.refresh(kev(ids(1), released=self.now.isoformat()), now=self.now)
+        self.refresh(kev(ids(1), released=self.now.isoformat(timespec="seconds")), now=self.now)
         self.assertEqual(self.ask("GET", "/readyz")[0], 503)
         self.load()
         self.assertEqual(self.ask("GET", "/readyz")[0], 200)

@@ -55,7 +55,7 @@ curl -H "Authorization: Bearer $TIB_API_TOKEN" -d '{"cves": ["CVE-2021-44228", "
       "kev": {
         "listed": true, "vendor": "Apache", "product": "Log4j2", "name": "...", "description": "...",
         "date_added": "2021-12-10", "due_date": "2021-12-24", "required_action": "...",
-        "ransomware": "Known", "forensic_triage": null, "cwes": ["CWE-20"], "notes": "..."
+        "ransomware": "Known", "forensic_triage": "No", "cwes": ["CWE-20", "CWE-400", "CWE-502"], "notes": "..."
       },
       "epss": { "scored": true, "score": 0.99999, "percentile": 1.0 }
     }
