@@ -6,6 +6,7 @@ failure the last good data stays, and the failure is recorded in feed_meta.
 
 import csv
 import gzip
+import hashlib
 import io
 import json
 import logging
@@ -74,7 +75,7 @@ class Feed:
 
 # ── Parsing ───────────────────────────────────────────────────────────────────
 
-def _cve(value) -> Optional[str]:
+def normalise_cve(value) -> Optional[str]:
     cve = value.strip().upper() if isinstance(value, str) else ""
     return cve if CVE_ID.fullmatch(cve) else None
 
@@ -104,7 +105,7 @@ def parse_kev(body: bytes) -> Parsed:
     def rows():
         for entry in entries:
             parsed.total += 1
-            cve = _cve(entry.get("cveID")) if isinstance(entry, dict) else None
+            cve = normalise_cve(entry.get("cveID")) if isinstance(entry, dict) else None
             if not cve:
                 parsed.reject(entry)
                 continue
@@ -171,7 +172,7 @@ def parse_epss(body: bytes) -> Parsed:
         try:
             for row in csv.DictReader(lines, fieldnames=names):
                 parsed.total += 1
-                cve = _cve(row["cve"])
+                cve = normalise_cve(row["cve"])
                 try:
                     if not cve:
                         raise ValueError
@@ -312,10 +313,11 @@ def _publish(conn: sqlite3.Connection, feed: Feed, parsed: Parsed, got: Download
     # for data that was never stored, and every later request would say "not modified".
     conn.execute(
         "UPDATE feed_meta SET entry_count = ?, url = ?, etag = ?, last_modified = ?, source_version = ?, "
-        "source_published = ?, rejected = ?, duplicates = ? WHERE feed = ?",
+        "source_published = ?, rejected = ?, duplicates = ?, digest = ? WHERE feed = ?",
         (staged, url, got.etag, got.last_modified, parsed.version,
          parsed.published.astimezone(timezone.utc).isoformat() if parsed.published else None,
-         parsed.rejected, parsed.total - parsed.rejected - staged, feed.name))
+         parsed.rejected, parsed.total - parsed.rejected - staged,
+         hashlib.sha256(got.body).hexdigest(), feed.name))
     return staged
 
 

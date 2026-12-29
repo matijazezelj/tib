@@ -62,6 +62,8 @@ Open **http://localhost:3002** — login `admin` / your `GRAFANA_ADMIN_PASSWORD`
 | `FEED_MAX_SHRINK_PERCENT` | `10` | Refuse a feed that suddenly lost more than this share of its entries |
 | `SYNC_ON_STARTUP` | `true` | Sync feeds immediately on start |
 | `KEV_FEED_URL`, `EPSS_FEED_URL` | the public feeds | Fetch the feeds from an internal mirror instead |
+| `TIB_API_TOKEN` | — | Token for the [API](docs/api.md), at least 16 characters |
+| `API_PORT` | `8431` | Host port for the API, if you publish it |
 | `VIB_VICTORIAMETRICS_URL` | — | VIB's VictoriaMetrics URL for CVE correlation |
 | `GRAFANA_IMAGE` | pinned in `docker-compose.yml` | Full Grafana image reference (`grafana/grafana:<tag>`) |
 | `VICTORIAMETRICS_IMAGE` | pinned in `docker-compose.yml` | Full VictoriaMetrics image reference (`victoriametrics/victoria-metrics:<tag>`) |
@@ -81,6 +83,16 @@ VIB_VICTORIAMETRICS_URL=http://vib-victoriametrics:8428
 ```
 
 ---
+
+### Looking up CVEs
+
+TIB answers what KEV and EPSS say about one CVE or thousands, with or without VIB:
+
+```bash
+docker exec tib-collector curl -s http://localhost:8080/api/v1/cves/CVE-2021-44228
+```
+
+The API is not published on the host by default. If you set `TIB_API_TOKEN`, add `-H "Authorization: Bearer <token>"`. See [docs/api.md](docs/api.md).
 
 ### How feeds are kept safe
 

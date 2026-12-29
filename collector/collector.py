@@ -21,6 +21,7 @@ import schedule
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+import api
 import feeds
 import storage
 
@@ -66,6 +67,11 @@ EPSS_FEED_URL = (
     os.environ.get("EPSS_FEED_URL")
     or "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 )
+
+API_TOKEN = os.environ.get("TIB_API_TOKEN", "").strip()
+if API_TOKEN and len(API_TOKEN) < 16:
+    logger.error("FATAL: TIB_API_TOKEN is shorter than 16 characters")
+    sys.exit(1)
 
 # Feed -> (URL, hours between refreshes)
 FEEDS = {
@@ -351,11 +357,15 @@ def main() -> None:
     signal.signal(signal.SIGTERM, lambda *_: _shutdown.set())
     signal.signal(signal.SIGINT, lambda *_: _shutdown.set())
     conn = storage.open_db(DB_PATH)
-    wait_for_victoriametrics()
 
     if "--once" in sys.argv:
+        wait_for_victoriametrics()
         run_sync(conn, list(FEEDS))
         return
+
+    # Before anything that can wait: the API answers from the last good data right away.
+    server = api.start(DB_PATH, FEED_MAX_AGE, API_TOKEN)
+    wait_for_victoriametrics()
 
     plan = sync_plan()
     for hours, due in plan.items():
@@ -367,6 +377,7 @@ def main() -> None:
 
     while not _shutdown.wait(30):
         schedule.run_pending()
+    server.shutdown()
     logger.info("Shutdown signal received, exiting.")
 
 
