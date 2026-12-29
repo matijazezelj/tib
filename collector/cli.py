@@ -1,11 +1,13 @@
 """Commands for people: `python cli.py lookup CVE-2021-44228` `python cli.py status`
 and `python cli.py changes 7`."""
 
+import logging
 import sys
 from datetime import datetime, timezone
 from typing import Sequence
 
 import api
+import backup
 import collector
 import feeds
 import imports
@@ -115,7 +117,31 @@ def status(source: api.Lookup, reports: list[imports.Report], folders: Sequence[
     return 0
 
 
+def copy_out() -> int:
+    if sys.stdout.isatty():
+        print("Usage: make backup", file=sys.stderr)
+        return 2
+    backup.create(collector.DB_PATH, collector.VICTORIAMETRICS_URL, sys.stdout.buffer)
+    return 0
+
+
+def copy_in() -> int:
+    backup.restore(collector.DB_PATH, collector.VICTORIAMETRICS_URL, sys.stdin.buffer)
+    print("Restored. The graphs can take a minute to show it.")
+    return 0
+
+
 def main(args: list[str]) -> int:
+    # A backup goes to standard output, so nothing else may.
+    for handler in logging.getLogger().handlers:
+        if isinstance(handler, logging.StreamHandler):
+            handler.setStream(sys.stderr)
+    if args in (["backup"], ["restore"]):
+        try:
+            return copy_out() if args == ["backup"] else copy_in()
+        except (backup.BackupError, OSError) as e:
+            print(f"{args[0].capitalize()} failed: {e}", file=sys.stderr)
+            return 1
     source = api.Lookup(collector.DB_PATH, collector.FEED_MAX_AGE)
     if args[:1] == ["lookup"]:
         return lookup(source, args[1:])
@@ -123,7 +149,7 @@ def main(args: list[str]) -> int:
         return status(source, imports.read(collector.IMPORT_DIR), imports.subfolders(collector.IMPORT_DIR))
     if args[:1] == ["changes"] and len(args) <= 2:
         return changes(source, args[1] if len(args) == 2 else "7")
-    print("Usage: cli.py lookup CVE... | cli.py status | cli.py changes [DAYS]", file=sys.stderr)
+    print("Usage: cli.py lookup CVE... | cli.py status | cli.py changes [DAYS] | cli.py backup | cli.py restore", file=sys.stderr)
     return 2
 
 

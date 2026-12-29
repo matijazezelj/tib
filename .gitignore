@@ -9,3 +9,6 @@ tib-data/
 # Your own reports
 imports/*
 !imports/README.md
+
+# Holds image names from your environment
+backups/
