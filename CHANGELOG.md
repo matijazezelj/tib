@@ -8,6 +8,8 @@
 - `KEV_FEED_URL` and `EPSS_FEED_URL`, to fetch the feeds from an internal mirror
 - `make smoke`: an end-to-end test with real containers and made-up feeds, which also runs in CI
 
+- A second dashboard, "KEV and EPSS": new entries, top vendors, EPSS score ranges and rises, and feed health. It needs no findings
+- An "Oldest Import" tile, since imported files do not expire
 - `make backup` and `make restore`
 - History of what changes in KEV and in EPSS scores, from the day TIB starts: `make changes`, `/api/v1/changes`, and earlier scores in `make lookup`
   and the API. `EPSS_HISTORY_DAYS` sets how long EPSS scores are kept, 90 days by default

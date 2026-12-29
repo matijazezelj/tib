@@ -8,7 +8,11 @@ No API keys required. No cloud accounts. Fully self-hosted.
 
 Part of the [in-a-box-tools](https://in-a-box-tools.tech) ecosystem.
 
-![Dashboard preview](docs/dashboard-preview.png)
+![What is exploited in your environment](docs/dashboard-preview.png)
+
+A second dashboard shows what is new in the feeds themselves. It needs no findings of your own:
+
+![KEV and EPSS](docs/dashboard-feeds.png)
 
 ---
 
@@ -16,7 +20,7 @@ Part of the [in-a-box-tools](https://in-a-box-tools.tech) ecosystem.
 
 | Feed | Description |
 |------|-------------|
-| **CISA KEV** | ~1,200 CVEs with confirmed exploitation in the wild — the authoritative "fix these now" list |
+| **CISA KEV** | ~1,900 CVEs with confirmed exploitation in the wild — the authoritative "fix these now" list |
 | **EPSS** | Exploitation probability score (0–1) for every published CVE — prioritise your patching backlog |
 
 Cross-referenced against your VIB environment:
@@ -160,6 +164,12 @@ An image that VIB failed to scan, or on a host that was offline, keeps the findi
 | `tib_kev_matches_in_environment` | — | Number of `tib_kev_match` rows (one per CVE x image x severity). Kept for compatibility; prefer the two above |
 | `tib_vib_cve_rows_correlated` | — | How many VIB CVE rows the last correlation read. `0` means VIB reported no findings |
 | `tib_kev_changes_7d` | `change` | KEV entries `added`, `removed` or with a changed `ransomware` flag in the last 7 days |
+| `tib_kev_entries` | `ransomware` | KEV entries, by CISA's ransomware flag |
+| `tib_kev_added_30d` | — | KEV entries that CISA added in the last 30 days |
+| `tib_kev_vendor_entries` | `vendor` | KEV entries of the 10 vendors with the most |
+| `tib_kev_newest` | `cve_id`, `vendor`, `product`, `name`, `ransomware` | When CISA added the entry (Unix seconds), for the newest 25 |
+| `tib_epss_cves` | `score` | Scored CVEs per range of scores |
+| `tib_epss_rise_7d_score`, `tib_epss_rise_7d_before` | `cve_id` | The biggest EPSS rises: the score now, and 7 days ago |
 | `tib_exposure_known` | — | 1 when every source could be read, so the totals are complete |
 | `tib_import_files` | `result` | Files in the import folder, by `ok` and `failed` |
 | `tib_import_oldest_file_timestamp_seconds` | — | When the oldest imported file was last written |
