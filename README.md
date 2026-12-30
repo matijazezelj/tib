@@ -239,7 +239,7 @@ make smoke       # end-to-end test in a throwaway stack (stop TIB first)
 | [IIB](https://github.com/matijazezelj/iib) | Identity in a box |
 | [PIB](https://github.com/matijazezelj/pib) | PKI in a box |
 | [AIB](https://github.com/matijazezelj/aib) | Infrastructure asset graph, impact analysis, drift and security audit |
-| [XIB](https://github.com/matijazezelj/xib) | Security in a box: runs VIB, TIB, CIB, IIB and PIB together |
+| [In-a-Box Toolbox](https://github.com/matijazezelj/toolbox) (was XIB) | Security in a box: runs VIB, TIB, CIB, IIB and PIB together |
 
 ---
 
