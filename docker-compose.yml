@@ -82,7 +82,7 @@ services:
       - tib
 
   tib-grafana:
-    image: ${GRAFANA_IMAGE:-grafana/grafana:13.4.0}
+    image: ${GRAFANA_IMAGE:-grafana/grafana:13.4.1}
     container_name: tib-grafana
     restart: unless-stopped
     <<: *hardening
